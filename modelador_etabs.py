@@ -28,7 +28,7 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.2  (E.030 / E.060)")
+        self.title("Modelador ETABS en vivo  ·  v0.3  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
 
@@ -328,6 +328,9 @@ class App(tk.Tk):
                         variable=self.v_irreg, command=self._leer_sismo).pack(anchor="w")
         ttk.Checkbutton(f, text="Espectro: C = 1+7.5T/TP para T < 0.2TP",
                         variable=self.v_corto, command=self._leer_sismo).pack(anchor="w")
+        self.v_detectar = tk.BooleanVar(value=True)
+        ttk.Checkbutton(f, text="Detectar irregularidades al analizar (ajusta Ia, Ip y R)",
+                        variable=self.v_detectar).pack(anchor="w")
         self.lbl_sis = ttk.Label(f, text="", font=("Consolas", 9), justify="left")
         self.lbl_sis.pack(anchor="w", pady=(6, 2))
         self.cv_esp = tk.Canvas(f, height=150, bg="white", highlightthickness=1,
@@ -414,7 +417,8 @@ class App(tk.Tk):
         self.config(cursor="watch")
         self.update()
         try:
-            rep = self.etabs.analizar_e030(self.mod, carpeta)
+            rep = self.etabs.analizar_e030(self.mod, carpeta, self.v_detectar.get())
+            self._cargar_sismo_en_campos()          # Ia, Ip e irregular detectados
             self._ventana_reporte("\n".join(rep))
         except Exception as e:
             self.log("  ✖ Error en el análisis: %s" % e)
@@ -425,7 +429,7 @@ class App(tk.Tk):
     def _ventana_reporte(self, texto):
         w = tk.Toplevel(self)
         w.title("Verificación E.030")
-        w.geometry("760x460")
+        w.geometry("820x620")
         t = ScrolledText(w, font=("Consolas", 10))
         t.pack(fill="both", expand=True)
         t.insert("1.0", texto)
@@ -457,7 +461,9 @@ class App(tk.Tk):
             "• Construir también crea: sismo estático SEX/SEY, espectros E.030, casos "
             "SDX/SDY, fuente de masa, COMB1–COMB9 (E.060), ENVOLVENTE y SERVICIO.\n\n"
             "• Analizar: corre ETABS, toma los periodos modales, recalcula el estático, "
-            "escala el dinámico al 80 %/90 % y revisa derivas (≤ 0.007).\n\n"
+            "detecta irregularidades (rigidez, masa, torsión, geometría, discontinuidades, "
+            "esquinas, diafragma), ajusta Ia/Ip/R y reanaliza, escala el dinámico al "
+            "80 %/90 % y lista las derivas por piso (≤ 0.007).\n\n"
             "• Si cambias pisos o ejes, vuelve a Construir.\n\n"
             "• Si ya corriste el análisis, desbloquea el modelo en ETABS (candado) "
             "antes de seguir dibujando.")).pack(anchor="w")

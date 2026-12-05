@@ -127,6 +127,103 @@ def acumular(seps):
     return ords
 
 
+# ------------------------------------------------- irregularidades geométricas
+def _num_piso(nombre):
+    dig = "".join(ch for ch in str(nombre) if ch.isdigit())
+    return int(dig) if dig else 0
+
+
+def irregularidades_geometricas(mod):
+    """Irregularidades E.030 que se deducen del modelo dibujado (Tablas 8 y 9)."""
+    res = []          # (tipo 'Ia'|'Ip', nombre, factor, detalle)
+    n = mod.n_pisos
+    ejes_x, ejes_y = mod.ejes_x, mod.ejes_y
+
+    # Discontinuidad en los sistemas resistentes: columna sin columna debajo (Ia = 0.80)
+    sin_apoyo = sorted({(p, i, j) for (p, i, j) in mod.columnas
+                        if p > 1 and (p - 1, i, j) not in mod.columnas})
+    if sin_apoyo:
+        ej = ", ".join("%s-%s (piso %d)" % (etiqueta_x(i), etiqueta_y(j), p)
+                       for p, i, j in sin_apoyo[:4])
+        res.append(("Ia", "Discontinuidad en los sistemas resistentes", 0.80,
+                    "%d columna(s) sin continuidad hacia abajo: %s%s"
+                    % (len(sin_apoyo), ej, "…" if len(sin_apoyo) > 4 else "")))
+
+    # Geometría vertical: dimensión en planta > 1.3 la del piso adyacente (Ia = 0.90)
+    def dims(p):
+        xs = [ejes_x[i] for (pp, i, j) in mod.columnas if pp == p]
+        ys = [ejes_y[j] for (pp, i, j) in mod.columnas if pp == p]
+        return (max(xs) - min(xs), max(ys) - min(ys)) if xs else None
+    for p in range(1, n):                     # no aplica en azotea
+        a, b = dims(p), dims(p + 1)
+        if not a or not b:
+            continue
+        for k, eje in ((0, "X"), (1, "Y")):
+            lo, hi = sorted((a[k], b[k]))
+            if lo > 0 and hi / lo > 1.3:
+                res.append(("Ia", "Irregularidad geométrica vertical", 0.90,
+                            "Pisos %d-%d en %s: %.2f m vs %.2f m (%.2f > 1.3)"
+                            % (p, p + 1, eje, a[k], b[k], hi / lo)))
+                break
+
+    # Planta: esquinas entrantes (Ip = 0.90) y discontinuidad del diafragma (Ip = 0.85)
+    for p in range(1, n + 1):
+        panos = {(i, j) for (pp, i, j) in mod.losas if pp == p}
+        if len(panos) < 2:
+            continue
+        i0, i1 = min(i for i, _ in panos), max(i for i, _ in panos)
+        j0, j1 = min(j for _, j in panos), max(j for _, j in panos)
+        Lx, Ly = ejes_x[i1 + 1] - ejes_x[i0], ejes_y[j1 + 1] - ejes_y[j0]
+        area = lambda i, j: (ejes_x[i + 1] - ejes_x[i]) * (ejes_y[j + 1] - ejes_y[j])
+        # esquinas: rectángulos vacíos anclados en cada esquina del contorno
+        encontrada = None
+        for ci, si in ((i0, 1), (i1, -1)):
+            for cj, sj in ((j0, 1), (j1, -1)):
+                for nw in range(1, i1 - i0 + 1):
+                    cols = [ci + si * a for a in range(nw)]
+                    for nh in range(1, j1 - j0 + 1):
+                        rows = [cj + sj * b for b in range(nh)]
+                        if any((i, j) in panos for i in cols for j in rows):
+                            break
+                        a = ejes_x[max(cols) + 1] - ejes_x[min(cols)]
+                        b = ejes_y[max(rows) + 1] - ejes_y[min(rows)]
+                        if a > 0.2 * Lx and b > 0.2 * Ly and not encontrada:
+                            encontrada = (a, b)
+        if encontrada:
+            res.append(("Ip", "Esquinas entrantes", 0.90,
+                        "Piso %d: entrante de %.2f × %.2f m (> 20 %% de %.2f × %.2f m)"
+                        % (p, encontrada[0], encontrada[1], Lx, Ly)))
+        # aberturas interiores (paños faltantes que no tocan el borde)
+        huecos = sum(area(i, j) for i in range(i0 + 1, i1) for j in range(j0 + 1, j1)
+                     if (i, j) not in panos)
+        if huecos > 0.5 * Lx * Ly:
+            res.append(("Ip", "Discontinuidad del diafragma", 0.85,
+                        "Piso %d: aberturas %.1f m² > 50 %% de %.1f m²"
+                        % (p, huecos, Lx * Ly)))
+
+    # Sistemas no paralelos: vigas a ≥ 30° de los ejes (Ip = 0.90)
+    for (p, n1, n2) in mod.vigas:
+        (x1, y1), (x2, y2) = mod.xy(n1), mod.xy(n2)
+        ang = abs(math.degrees(math.atan2(y2 - y1, x2 - x1))) % 90
+        if 30 <= ang <= 60:
+            res.append(("Ip", "Sistemas no paralelos", 0.90,
+                        "Viga diagonal a %.0f° en el piso %d" % (ang, p)))
+            break
+    return res
+
+
+def restricciones_tabla10(mod, extrema, alguna):
+    """Advertencias de la Tabla 10 (categoría / zona / irregularidad)."""
+    z, cat = int(mod.sismo["zona"]), mod.sismo["categoria"][0]
+    if cat == "A" and alguna and z >= 2:
+        return "✖ Tabla 10: categoría A en zona %d no admite irregularidades" % z
+    if cat in "BC" and extrema and z >= 3:
+        return "✖ Tabla 10: categoría %s en zona %d no admite irregularidades extremas" % (cat, z)
+    if cat == "B" and extrema and z == 2:
+        return "✖ Tabla 10: categoría B en zona 2 no admite irregularidades extremas"
+    return ""
+
+
 # ---------------------------------------------------------------------------
 class Modelo:
     def __init__(self):
@@ -662,60 +759,251 @@ class PuenteETABS:
         self._chk(self.m.File.Save(ruta), "guardar modelo")
         return ruta
 
-    def analizar_e030(self, mod, carpeta):
-        """Analiza, actualiza el estático con T modal, escala el dinámico y revisa derivas."""
-        rep = []
-        ruta = self.guardar_si_hace_falta(carpeta)
-        rep.append("Modelo guardado en: %s" % ruta)
-        self.log("Analizando (1/3)…")
+    # -- tablas de ETABS --------------------------------------------------------
+    def _tabla(self, clave, casos):
+        db = self.m.DatabaseTables
+        for args in ((list(casos),), (len(casos), list(casos))):
+            try:
+                if _ret(db.SetLoadCasesSelectedForDisplay(*args)) == 0:
+                    break
+            except Exception:
+                pass
+        r = db.GetTableForDisplayArray(clave, [], "", 0, [], 0, [])
+        campos, n, datos = list(r[-4]), int(r[-3]), list(r[-2])
+        nc = len(campos)
+        return [dict(zip(campos, datos[i * nc:(i + 1) * nc])) for i in range(n)]
+
+    @staticmethod
+    def _campo(fila, *palabras, excluir=()):
+        for k, v in fila.items():
+            kl = k.lower().replace(" ", "")
+            if all(w in kl for w in palabras) and not any(e in kl for e in excluir):
+                return v
+        return None
+
+    @staticmethod
+    def _f(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    def _por_piso(self, filas, caso, *palabras, direccion=None, excluir=()):
+        """{n° piso: valor} de una tabla filtrada por caso (y dirección)."""
+        out = {}
+        for fl in filas:
+            if caso and str(self._campo(fl, "case") or "").upper() != caso:
+                continue
+            if direccion and str(self._campo(fl, "direction") or direccion).upper()[:1] != direccion:
+                continue
+            piso = _num_piso(self._campo(fl, "story") or "")
+            v = self._f(self._campo(fl, *palabras, excluir=excluir))
+            if piso and v is not None:
+                out[piso] = max(out.get(piso, 0.0), abs(v))
+        return out
+
+    def irregularidades(self, mod, deriva_max_inel):
+        """Irregularidades E.030 a partir del modelo y de las tablas de ETABS."""
+        items = list(irregularidades_geometricas(mod))
+        notas = []
+        n = mod.n_pisos
+
+        # Rigidez – piso blando (Tabla 8)
+        try:
+            filas = self._tabla("Story Stiffness", ["SEX", "SEY"])
+            for d in ("X", "Y"):
+                K = self._por_piso(filas, "SE" + d, "stiff", d.lower())
+                peor = None
+                for p in range(1, n):
+                    if p not in K or p + 1 not in K:
+                        continue
+                    sup = [K[q] for q in range(p + 1, min(p + 4, n + 1)) if q in K]
+                    r1 = K[p] / K[p + 1]
+                    r3 = K[p] / (sum(sup) / len(sup)) if len(sup) == 3 else 9
+                    if r1 < 0.6 or r3 < 0.7:
+                        peor = ("Rigidez – piso blando extremo", 0.50, p, r1, r3)
+                        break
+                    if (r1 < 0.7 or r3 < 0.8) and not peor:
+                        peor = ("Rigidez – piso blando", 0.75, p, r1, r3)
+                if peor:
+                    items.append(("Ia", peor[0], peor[1],
+                                  "Dir. %s, piso %d: K/Ksup = %.2f, K/Kprom3 = %s"
+                                  % (d, peor[2], peor[3], "%.2f" % peor[4] if peor[4] < 9 else "-")))
+                if not K:
+                    notas.append("Rigidez %s: la tabla Story Stiffness no devolvió datos" % d)
+        except Exception as e:
+            notas.append("Rigidez: no evaluada (%s)" % e)
+
+        # Masa o peso (Tabla 8): > 1.5 del adyacente, sin azotea
+        try:
+            filas = self._tabla("Mass Summary by Story", [])
+            M = self._por_piso(filas, None, "ux") or self._por_piso(filas, None, "mass")
+            for p in range(1, n):                       # sin azotea
+                for q in (p - 1, p + 1):
+                    if 1 <= q < n and q in M and p in M and M[q] > 0 and M[p] / M[q] > 1.5:
+                        items.append(("Ia", "Irregularidad de masa o peso", 0.90,
+                                      "Piso %d: masa %.2f vs piso %d: %.2f (%.2f > 1.5)"
+                                      % (p, M[p], q, M[q], M[p] / M[q])))
+                        break
+                else:
+                    continue
+                break
+            if not M:
+                notas.append("Masa: la tabla Mass Summary by Story no devolvió datos")
+        except Exception as e:
+            notas.append("Masa: no evaluada (%s)" % e)
+
+        # Torsional (Tabla 9): Δmax/Δprom con sismo estático excéntrico
+        try:
+            aplica = deriva_max_inel > 0.5 * DERIVA_MAX_CONCRETO
+            filas = self._tabla("Story Max Over Avg Drifts", ["SEX", "SEY"])
+            for d in ("X", "Y"):
+                R = self._por_piso(filas, "SE" + d, "ratio", direccion=d)
+                if not R:
+                    notas.append("Torsión %s: la tabla Story Max Over Avg Drifts no devolvió datos" % d)
+                    continue
+                p, rmax = max(R.items(), key=lambda kv: kv[1])
+                if not aplica:
+                    notas.append("Torsión %s: Δmax/Δprom = %.2f (no aplica: deriva < 50 %% de 0.007)"
+                                 % (d, rmax))
+                elif rmax > 1.5:
+                    items.append(("Ip", "Torsional extrema", 0.60,
+                                  "Dir. %s, piso %d: Δmax/Δprom = %.2f > 1.5" % (d, p, rmax)))
+                elif rmax > 1.3:
+                    items.append(("Ip", "Torsional", 0.75,
+                                  "Dir. %s, piso %d: Δmax/Δprom = %.2f > 1.3" % (d, p, rmax)))
+                else:
+                    notas.append("Torsión %s: Δmax/Δprom = %.2f ≤ 1.3 ✔" % (d, rmax))
+        except Exception as e:
+            notas.append("Torsión: no evaluada (%s)" % e)
+
+        notas.append("Resistencia (piso débil): no evaluada automáticamente; requiere la "
+                     "resistencia de los elementos")
+        Ia = min([f for t, _, f, _ in items if t == "Ia"], default=1.0)
+        Ip = min([f for t, _, f, _ in items if t == "Ip"], default=1.0)
+        extrema = any("extrem" in nom.lower() for _, nom, _, _ in items)
+        return {"items": items, "notas": notas, "Ia": Ia, "Ip": Ip, "extrema": extrema,
+                "aviso": restricciones_tabla10(mod, extrema, bool(items))}
+
+    # -- ciclo de análisis -------------------------------------------------------
+    def _derivas_por_piso(self, caso, d):
+        self._sel(caso)
+        r = self.m.Results.StoryDrifts(0, [], [], [], [], [], [], [], [], [], [])
+        out = {}
+        for st, di, v in zip(r[1], r[5], r[6]):
+            if str(di).upper().startswith(d):
+                k = _num_piso(st)
+                out[k] = max(out.get(k, 0.0), abs(v))
+        return out
+
+    def _ciclo(self, mod, etiqueta=""):
+        self.log("Analizando%s (1/3)…" % etiqueta)
         self._correr()
         md = self._modal()
         p = parametros_e030(mod, md["X"], md["Y"])
-
         self._desbloquear()
         self.actualizar_estatico(p)
-        self.log("Analizando (2/3) con periodos modales…")
+        self.log("Analizando%s (2/3) con periodos modales…" % etiqueta)
         self._correr()
-
         pct = 0.90 if mod.sismo.get("irregular") else 0.80             # Art. 29.4
         filas = {}
         for d in ("X", "Y"):
             ve = self._cortante("SE" + d, d)
-            vd = self._cortante("SD" + d, d) / max(self.escala[d], 1e-9)   # sin escala
+            vd = self._cortante("SD" + d, d) / max(self.escala[d], 1e-9)
             f = max(1.0, pct * ve / vd) if vd > 0 else 1.0
             self.escala[d] = f
             filas[d] = (ve, vd, f)
-
         self._desbloquear()
         for d, u in (("X", "U1"), ("Y", "U2")):
             self._caso_espectral("SD" + d, u, "E030_" + d, self.escala[d])
-        self.log("Analizando (3/3) con sismo dinámico escalado…")
+        self.log("Analizando%s (3/3) con sismo dinámico escalado…" % etiqueta)
         self._correr()
-
         fac = 0.85 if mod.sismo.get("irregular") else 0.75             # Art. 31.1
+        derivas = {}
+        for d in ("X", "Y"):
+            el = self._derivas_por_piso("SD" + d, d)
+            f = self.escala[d]
+            derivas[d] = {k: (v / f, v / f * fac * p[d]["R"]) for k, v in el.items()}
+        return {"p": p, "md": md, "filas": filas, "pct": pct, "fac": fac, "derivas": derivas}
+
+    def analizar_e030(self, mod, carpeta, detectar=True):
+        """Analiza, detecta irregularidades (itera Ia/Ip), escala el dinámico y revisa derivas."""
+        rep = []
+        ruta = self.guardar_si_hace_falta(carpeta)
+        rep.append("Modelo guardado en: %s" % ruta)
+        historial = []
+        acumulado = {}                  # una irregularidad detectada se conserva
+        for it in range(1, 4):
+            res = self._ciclo(mod, "" if it == 1 else " · iteración %d" % it)
+            dmax = max([v[1] for d in res["derivas"].values() for v in d.values()], default=0)
+            irr = self.irregularidades(mod, dmax)
+            for item in irr["items"]:
+                acumulado.setdefault(item[1], item)
+            irr["items"] = list(acumulado.values())
+            irr["Ia"] = min([f for t, _, f, _ in irr["items"] if t == "Ia"], default=1.0)
+            irr["Ip"] = min([f for t, _, f, _ in irr["items"] if t == "Ip"], default=1.0)
+            irr["extrema"] = any("extrem" in x[1].lower() for x in irr["items"])
+            irr["aviso"] = restricciones_tabla10(mod, irr["extrema"], bool(irr["items"]))
+            tors = {x[3][5] for x in irr["items"] if x[1].startswith("Torsional")}
+            irr["notas"] = [nt for nt in irr["notas"]
+                            if not (nt.startswith("Torsión") and nt[8] in tors)]
+            ia0, ip0 = float(mod.sismo["ia"]), float(mod.sismo["ip"])
+            historial.append((it, ia0, ip0, irr["Ia"], irr["Ip"]))
+            if not detectar or (abs(irr["Ia"] - ia0) < 1e-9 and abs(irr["Ip"] - ip0) < 1e-9):
+                break
+            self.log("  Irregularidades: Ia %.2f→%.2f, Ip %.2f→%.2f · se reanaliza con el nuevo R"
+                     % (ia0, irr["Ia"], ip0, irr["Ip"]))
+            mod.sismo["ia"], mod.sismo["ip"] = irr["Ia"], irr["Ip"]
+            mod.sismo["irregular"] = irr["Ia"] < 1 or irr["Ip"] < 1
+            self._desbloquear()
+            self.definir_cargas_y_sismo(mod)
+        p, md, filas, pct, fac = res["p"], res["md"], res["filas"], res["pct"], res["fac"]
+
         rep.append("")
         rep.append("Z=%.2f  U=%.2f  S=%.2f  TP=%.2f s  TL=%.2f s  ·  %d modos"
                    % (p["Z"], p["U"], p["S"], p["TP"], p["TL"], md["n"]))
         rep.append("Masa participativa acumulada: X = %.1f %%   Y = %.1f %%%s" % (
             md["masaX"] * 100, md["masaY"] * 100,
             "" if min(md["masaX"], md["masaY"]) >= 0.9 else "   ⚠ < 90 %: aumenta modos"))
+
+        rep.append("")
+        rep.append("══ IRREGULARIDADES (E.030 Tablas 8 y 9)")
+        if irr["items"]:
+            for t, nom, f, det in irr["items"]:
+                rep.append("  ✖ %s = %.2f  %s" % (t, f, nom))
+                rep.append("      %s" % det)
+        else:
+            rep.append("  ✔ No se detectaron irregularidades")
+        for nt in irr["notas"]:
+            rep.append("  · " + nt)
+        rep.append("  Ia = %.2f   Ip = %.2f   →  estructura %s" % (
+            irr["Ia"], irr["Ip"], "IRREGULAR" if irr["Ia"] < 1 or irr["Ip"] < 1 else "REGULAR"))
+        if irr["aviso"]:
+            rep.append("  " + irr["aviso"])
+        if len(historial) > 1:
+            rep.append("  Iteraciones: " + " → ".join(
+                "(Ia %.2f, Ip %.2f)" % (h[1], h[2]) for h in historial)
+                + " → (Ia %.2f, Ip %.2f)" % (historial[-1][3], historial[-1][4]))
+        if not detectar and (irr["Ia"] != float(mod.sismo["ia"]) or irr["Ip"] != float(mod.sismo["ip"])):
+            rep.append("  ⚠ Los Ia/Ip usados no coinciden con los detectados (detección automática apagada)")
+
         for d in ("X", "Y"):
             q = p[d]
             ve, vd, f = filas[d]
-            der, piso = self._deriva("SD" + d, d)
-            der = der / f                       # Art. 29.4: desplazamientos sin escalar
-            inel = der * fac * q["R"]
             rep.append("")
-            rep.append("── Dirección %s  (%s, R = %g)" % (d, q["sistema"], q["R"]))
+            rep.append("══ DIRECCIÓN %s  (%s, R0 = %g, R = %g)" % (d, q["sistema"], q["R0"], q["R"]))
             rep.append("  T = %.3f s   C = %.3f   k = %.2f   ZUCS/R = %.4f"
                        % (q["T"], q["C"], q["k"], q["coef"]))
             rep.append("  V estático = %.2f t   V dinámico = %.2f t   (%.0f %%)"
                        % (ve, vd, 100 * vd / ve if ve else 0))
             rep.append("  Factor de escala dinámico = %.3f  (mínimo %d %% del estático)"
                        % (f, pct * 100))
-            rep.append("  Deriva máx: %.5f elástica → %.5f inelástica (×%.2fR) en %s  %s"
-                       % (der, inel, fac, piso,
-                          "✔ ≤ 0.007" if inel <= DERIVA_MAX_CONCRETO else "✖ > 0.007"))
+            rep.append("  Derivas SD%s (sin escalar, inelástica = elástica × %.2f·R):" % (d, fac))
+            rep.append("    Piso   Elástica   Inelástica   Límite 0.007")
+            for k in sorted(res["derivas"][d], reverse=True):
+                el, ine = res["derivas"][d][k]
+                rep.append("    %4d   %.5f    %.5f      %s"
+                           % (k, el, ine, "✔" if ine <= DERIVA_MAX_CONCRETO else "✖ NO CUMPLE"))
         for linea in rep:
             self.log(linea)
         return rep

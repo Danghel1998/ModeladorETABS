@@ -27,6 +27,23 @@ Requisito: ETABS 22 instalado en la misma computadora.
 7. **Analizar · escalar sismo · derivas** (pestaña ETABS): guarda el modelo en `Documentos\ModeladorETABS`, corre el análisis, toma los periodos modales, recalcula el sismo estático, escala el dinámico al 80 % (regular) o 90 % (irregular) del estático y revisa la deriva inelástica (0.75R regular, 0.85R irregular) contra 0.007.
 8. Guarda tu modelo en *Archivo → Guardar* (`.json`).
 
+### Detección de irregularidades (E.030, Tablas 8 y 9)
+
+Al analizar, el programa lee las tablas de ETABS y el modelo dibujado:
+
+| Irregularidad | Factor | Cómo se detecta |
+|---|---|---|
+| Rigidez – piso blando / extremo | Ia 0.75 / 0.50 | Tabla *Story Stiffness* (SEX, SEY): K < 70 % (60 %) del piso superior o < 80 % (70 %) del promedio de los 3 superiores |
+| Masa o peso | Ia 0.90 | Tabla *Mass Summary by Story*: masa > 1.5 del piso adyacente (sin azotea) |
+| Geometría vertical | Ia 0.90 | Modelo: dimensión en planta > 1.3 la del piso adyacente |
+| Discontinuidad en sistemas resistentes | Ia 0.80 | Modelo: columnas sin columna debajo |
+| Torsional / extrema | Ip 0.75 / 0.60 | Tabla *Story Max Over Avg Drifts* (SEX, SEY con 5 % de excentricidad): Δmax/Δprom > 1.3 (1.5), si la deriva supera el 50 % de 0.007 |
+| Esquinas entrantes | Ip 0.90 | Losas: entrante > 20 % en ambas direcciones |
+| Discontinuidad del diafragma | Ip 0.85 | Losas: aberturas interiores > 50 % del área |
+| Sistemas no paralelos | Ip 0.90 | Vigas a 30°–60° de los ejes |
+
+Con los Ia e Ip detectados recalcula R, redefine el sismo y vuelve a analizar (hasta 3 iteraciones). Una irregularidad detectada en una iteración se conserva. También avisa las restricciones de la Tabla 10. La irregularidad de resistencia (piso débil) no se evalúa automáticamente. El reporte muestra las derivas de cada piso en X e Y.
+
 ### Cargas y combinaciones que crea en ETABS
 
 | Elemento | Detalle |
