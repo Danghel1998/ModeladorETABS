@@ -11,8 +11,10 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from tkinter.scrolledtext import ScrolledText
 
+import os
 from nucleo import (Modelo, PuenteETABS, ErrorETABS, leer_lista, acumular,
-                    etiqueta_x, etiqueta_y)
+                    etiqueta_x, etiqueta_y, parametros_e030, espectro_e030,
+                    ZONAS, SUELO_T, CATEGORIAS, SISTEMAS)
 
 COL_FONDO = "#1e2229"
 COL_GRILLA = "#4b5563"
@@ -26,7 +28,7 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.1")
+        self.title("Modelador ETABS en vivo  ·  v0.2  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
 
@@ -92,6 +94,7 @@ class App(tk.Tk):
         self._tab_geometria(nb)
         self._tab_materiales(nb)
         self._tab_secciones(nb)
+        self._tab_sismo(nb)
         self._tab_etabs(nb)
 
         # ---------- planta
@@ -289,6 +292,146 @@ class App(tk.Tk):
                           "como carga uniforme en los patrones CM y CV.",
                   foreground="#6b7280", justify="left").pack(anchor="w", pady=4)
 
+    def _tab_sismo(self, nb):
+        f = ttk.Frame(nb, padding=10)
+        nb.add(f, text="Cargas/E.030")
+        s = self.mod.sismo
+        self.v_s = {}
+        g = ttk.Frame(f)
+        g.pack(fill="x")
+        filas = (("zona", "Zona sísmica", [str(z) for z in sorted(ZONAS, reverse=True)], 6),
+                 ("suelo", "Perfil de suelo", list(SUELO_T), 6),
+                 ("categoria", "Categoría", list(CATEGORIAS), 16),
+                 ("sist_x", "Sistema en X", list(SISTEMAS), 24),
+                 ("sist_y", "Sistema en Y", list(SISTEMAS), 24))
+        for r, (k, txt, vals, w) in enumerate(filas):
+            ttk.Label(g, text=txt + ":").grid(row=r, column=0, sticky="w", pady=1)
+            v = tk.StringVar(value=str(s[k]))
+            cb = ttk.Combobox(g, textvariable=v, values=vals, width=w, state="readonly")
+            cb.grid(row=r, column=1, sticky="w", pady=1)
+            cb.bind("<<ComboboxSelected>>", lambda e: self._leer_sismo())
+            self.v_s[k] = v
+        r = len(filas)
+        for k, txt in (("ia", "Ia (irreg. altura)"), ("ip", "Ip (irreg. planta)"),
+                       ("cm_techo", "CM azotea (kg/m²)"), ("cv_techo", "CV azotea (kg/m²)")):
+            ttk.Label(g, text=txt + ":").grid(row=r, column=0, sticky="w", pady=1)
+            v = tk.StringVar(value="%g" % s[k])
+            e = ttk.Entry(g, textvariable=v, width=8)
+            e.grid(row=r, column=1, sticky="w", pady=1)
+            e.bind("<FocusOut>", lambda ev: self._leer_sismo())
+            e.bind("<Return>", lambda ev: self._leer_sismo())
+            self.v_s[k] = v
+            r += 1
+        self.v_irreg = tk.BooleanVar(value=bool(s["irregular"]))
+        self.v_corto = tk.BooleanVar(value=bool(s["c_corto"]))
+        ttk.Checkbutton(f, text="Estructura irregular (escala 90 %, derivas 0.85R)",
+                        variable=self.v_irreg, command=self._leer_sismo).pack(anchor="w")
+        ttk.Checkbutton(f, text="Espectro: C = 1+7.5T/TP para T < 0.2TP",
+                        variable=self.v_corto, command=self._leer_sismo).pack(anchor="w")
+        self.lbl_sis = ttk.Label(f, text="", font=("Consolas", 9), justify="left")
+        self.lbl_sis.pack(anchor="w", pady=(6, 2))
+        self.cv_esp = tk.Canvas(f, height=150, bg="white", highlightthickness=1,
+                                highlightbackground="#d1d5db")
+        self.cv_esp.pack(fill="x", pady=2)
+        self.cv_esp.bind("<Configure>", lambda e: self._dibujar_espectro())
+        ttk.Button(f, text="Aplicar cargas y sismo en ETABS",
+                   command=self.aplicar_sismo).pack(fill="x", pady=(6, 2))
+        ttk.Label(f, foreground="#6b7280", justify="left", wraplength=310, text=(
+            "COMB1 1.4CM+1.7CV · COMB2-5 1.25(CM+CV)±SDX/SDY · COMB6-9 0.9CM±SDX/SDY · "
+            "ENVOLVENTE · SERVICIO CM+CV.  CM = Dead (peso propio) + CM.  "
+            "Masa: CM + 50 % CV (cat. A/B) ó 25 % CV (cat. C) + 25 % CV azotea.")
+                  ).pack(anchor="w")
+        self._leer_sismo()
+
+    def _leer_sismo(self):
+        s = self.mod.sismo
+        try:
+            s["zona"] = int(self.v_s["zona"].get())
+            for k in ("suelo", "categoria", "sist_x", "sist_y"):
+                s[k] = self.v_s[k].get()
+            for k in ("ia", "ip", "cm_techo", "cv_techo"):
+                s[k] = float(self.v_s[k].get().replace(",", "."))
+        except ValueError:
+            pass
+        s["irregular"] = bool(self.v_irreg.get())
+        s["c_corto"] = bool(self.v_corto.get())
+        p = parametros_e030(self.mod)
+        t = ("Z=%.2f  U=%.2f  S=%.2f  TP=%.1f  TL=%.1f\n" % (p["Z"], p["U"], p["S"], p["TP"], p["TL"]))
+        for d in ("X", "Y"):
+            q = p[d]
+            t += ("%s: R=%-4g T≈%.3f s (hn/%d)  C=%.2f  k=%.2f\n   ZUCS/R = %.4f\n"
+                  % (d, q["R"], q["T"], q["CT"], q["C"], q["k"], q["coef"]))
+        self.lbl_sis.config(text=t.rstrip())
+        self._dibujar_espectro()
+
+    def _dibujar_espectro(self):
+        c = self.cv_esp
+        c.delete("all")
+        W, H = max(c.winfo_width(), 100), max(c.winfo_height(), 80)
+        mx, my = 34, 16
+        Tx, Sx = espectro_e030(self.mod, "X")
+        _, Sy = espectro_e030(self.mod, "Y")
+        tmax, smax = 4.0, max(max(Sx), max(Sy)) * 1.15 or 1
+        X = lambda t: mx + (W - mx - 8) * t / tmax
+        Y = lambda v: H - my - (H - 2 * my) * v / smax
+        c.create_line(mx, H - my, W - 6, H - my, fill="#9ca3af")
+        c.create_line(mx, my - 6, mx, H - my, fill="#9ca3af")
+        for t in range(0, 5):
+            c.create_text(X(t), H - my + 8, text=str(t), font=("Segoe UI", 7), fill="#6b7280")
+        c.create_text(mx - 4, Y(smax / 1.15), text="%.3f" % (smax / 1.15), anchor="e",
+                      font=("Segoe UI", 7), fill="#6b7280")
+        c.create_text(W - 8, H - my - 8, text="T (s)", anchor="e", font=("Segoe UI", 7))
+        c.create_text(mx + 4, 6, text="Sa/g", anchor="w", font=("Segoe UI", 7))
+        for S, col, txt, dy in ((Sx, "#2563eb", "X", 0), (Sy, "#dc2626", "Y", 12)):
+            pts = [v for t, sa in zip(Tx, S) if t <= tmax for v in (X(t), Y(sa))]
+            c.create_line(*pts, fill=col, width=2, dash=() if txt == "X" else (5, 3))
+            c.create_text(W - 10, 10 + dy, text="E030_" + txt, fill=col, anchor="e",
+                          font=("Segoe UI", 8, "bold"))
+
+    def aplicar_sismo(self):
+        self._leer_sismo()
+        if not self.etabs.conectado:
+            messagebox.showinfo("ETABS", "Datos guardados. Se aplicarán al Construir en ETABS.")
+            return
+        try:
+            self.etabs.definir_cargas_y_sismo(self.mod)
+            for k, s in self.mod.losas.items():          # cargas de azotea actualizadas
+                self.etabs.poner_losa(self.mod, k, s, self.mod.sec_losa.get(s))
+            self.etabs.refrescar()
+            self.log("Cargas y sismo E.030 aplicados en ETABS")
+        except Exception as e:
+            messagebox.showerror("ETABS", str(e))
+
+    def analizar(self):
+        if not self.etabs.conectado:
+            messagebox.showinfo("ETABS", "Primero conecta y construye el modelo en ETABS.")
+            return
+        if not self.mod.columnas:
+            messagebox.showinfo("ETABS", "El modelo no tiene elementos todavía.")
+            return
+        self._leer_sismo()
+        carpeta = os.path.join(os.path.expanduser("~"), "Documents", "ModeladorETABS")
+        self.config(cursor="watch")
+        self.update()
+        try:
+            rep = self.etabs.analizar_e030(self.mod, carpeta)
+            self._ventana_reporte("\n".join(rep))
+        except Exception as e:
+            self.log("  ✖ Error en el análisis: %s" % e)
+            messagebox.showerror("Análisis", "Error en el análisis:\n%s" % e)
+        finally:
+            self.config(cursor="")
+
+    def _ventana_reporte(self, texto):
+        w = tk.Toplevel(self)
+        w.title("Verificación E.030")
+        w.geometry("760x460")
+        t = ScrolledText(w, font=("Consolas", 10))
+        t.pack(fill="both", expand=True)
+        t.insert("1.0", texto)
+        t.config(state="disabled")
+        ttk.Button(w, text="Cerrar", command=w.destroy).pack(pady=4)
+
     def _tab_etabs(self, nb):
         f = ttk.Frame(nb, padding=10)
         nb.add(f, text="ETABS")
@@ -299,6 +442,8 @@ class App(tk.Tk):
                    command=self.conectar).pack(fill="x", pady=3)
         ttk.Button(f, text="2. Construir / sincronizar todo", style="Acento.TButton",
                    command=self.construir).pack(fill="x", pady=3)
+        ttk.Button(f, text="3. Analizar · escalar sismo · derivas", style="Acento.TButton",
+                   command=self.analizar).pack(fill="x", pady=3)
         ttk.Checkbutton(f, text="Modo en vivo (cada cambio va directo a ETABS)",
                         variable=self.vivo).pack(anchor="w", pady=10)
         ttk.Label(f, justify="left", foreground="#374151", wraplength=300, text=(
@@ -308,7 +453,11 @@ class App(tk.Tk):
             "• Después, con Modo en vivo, cada columna, viga o losa que pongas o borres "
             "aquí se crea o borra en ETABS al instante.\n\n"
             "• Las columnas del 1er piso quedan empotradas. Las losas llevan diafragma "
-            "rígido D1 y cargas CM/CV.\n\n"
+            "rígido D1 y cargas CM/CV (CVT en azotea).\n\n"
+            "• Construir también crea: sismo estático SEX/SEY, espectros E.030, casos "
+            "SDX/SDY, fuente de masa, COMB1–COMB9 (E.060), ENVOLVENTE y SERVICIO.\n\n"
+            "• Analizar: corre ETABS, toma los periodos modales, recalcula el estático, "
+            "escala el dinámico al 80 %/90 % y revisa derivas (≤ 0.007).\n\n"
             "• Si cambias pisos o ejes, vuelve a Construir.\n\n"
             "• Si ya corriste el análisis, desbloquea el modelo en ETABS (candado) "
             "antes de seguir dibujando.")).pack(anchor="w")
@@ -365,8 +514,18 @@ class App(tk.Tk):
             self._piso(), m.n_pisos, len(m.columnas), len(m.vigas), len(m.losas)))
 
     # ============================================================ geometría
+    def _cargar_sismo_en_campos(self):
+        s = self.mod.sismo
+        for k, v in self.v_s.items():
+            v.set(str(s[k]) if isinstance(s[k], str) or k == "zona" else "%g" % s[k])
+        self.v_irreg.set(bool(s["irregular"]))
+        self.v_corto.set(bool(s["c_corto"]))
+        self._leer_sismo()
+
     def _cargar_geometria_en_campos(self):
         m = self.mod
+        if hasattr(self, "v_s"):
+            self._cargar_sismo_en_campos()
         for e, vals in ((self.e_alt, m.alturas),
                         (self.e_x, [b - a for a, b in zip(m.ejes_x, m.ejes_x[1:])]),
                         (self.e_y, [b - a for a, b in zip(m.ejes_y, m.ejes_y[1:])])):
@@ -398,6 +557,7 @@ class App(tk.Tk):
         m.alturas, m.ejes_x, m.ejes_y = alt, acumular(sx), acumular(sy)
         m.depurar()
         self._info_geo()
+        self._leer_sismo()
         self.redibujar()
         self.log("Geometría: %d pisos, %d×%d ejes" % (len(alt), len(m.ejes_x), len(m.ejes_y)))
         if self.etabs.conectado and messagebox.askyesno(

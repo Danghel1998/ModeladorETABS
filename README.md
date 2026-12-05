@@ -23,9 +23,28 @@ Requisito: ETABS 22 instalado en la misma computadora.
    - Losa: clic dentro de un paño.
    - Borrar: clic sobre el elemento.
    - *Todos los pisos* aplica la acción a todos los niveles. Hay botones de relleno rápido y *Copiar piso actual → todos*.
-6. Guarda tu modelo en *Archivo → Guardar* (`.json`).
+6. **Cargas/E.030**: zona, suelo, categoría, sistema estructural en X e Y, Ia, Ip, irregularidad y cargas de azotea. Se ven los parámetros y el espectro al instante.
+7. **Analizar · escalar sismo · derivas** (pestaña ETABS): guarda el modelo en `Documentos\ModeladorETABS`, corre el análisis, toma los periodos modales, recalcula el sismo estático, escala el dinámico al 80 % (regular) o 90 % (irregular) del estático y revisa la deriva inelástica (0.75R regular, 0.85R irregular) contra 0.007.
+8. Guarda tu modelo en *Archivo → Guardar* (`.json`).
 
-En ETABS se crean: pisos y grilla, materiales, secciones con refuerzo (columnas para diseño), columnas empotradas en la base, vigas, losas con diafragma rígido D1 y patrones de carga **CM** (sobrecarga muerta) y **CV** (viva) con sus cargas en las losas. Unidades del modelo: tonf, m.
+### Cargas y combinaciones que crea en ETABS
+
+| Elemento | Detalle |
+|---|---|
+| Patrones | Dead (peso propio), CM, CV, CVT (viva de azotea), SEX, SEY |
+| Sismo estático | Coeficiente ZUCS/R (con C/R ≥ 0.11), exponente k, excentricidad 5 % |
+| Espectros | `E030_X`, `E030_Y` con Sa/g = ZUCS/R |
+| Sismo dinámico | SDX, SDY: modal (3 modos por piso, mínimo 12), CQC, 5 % de amortiguamiento y excentricidad |
+| Masa | CM + 50 % CV (categoría A/B) o 25 % CV (C) + 25 % CV azotea |
+| COMB1 | 1.4CM + 1.7CV |
+| COMB2–COMB5 | 1.25(CM + CV) ± SDX / SDY |
+| COMB6–COMB9 | 0.9CM ± SDX / SDY |
+| ENVOLVENTE | Envolvente de COMB1–COMB9 (marcada para diseño de concreto) |
+| SERVICIO | CM + CV (para cimentaciones) |
+
+En las combinaciones, CM = Dead + CM y CV = CV + CVT.
+
+En ETABS se crean: pisos y grilla, materiales, secciones con refuerzo (columnas para diseño), columnas empotradas en la base, vigas, losas con diafragma rígido D1 y todo el sistema de cargas, sismo E.030 y combinaciones E.060 descrito arriba. Unidades del modelo: tonf, m.
 
 ## Problemas frecuentes
 

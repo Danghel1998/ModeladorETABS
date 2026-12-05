@@ -12,7 +12,80 @@ import math
 
 UNIDADES_TON_M = 12          # eUnits.Ton_m_C
 KGCM2_A_TM2 = 10.0           # 1 kg/cm² = 10 tonf/m²
+G = 9.80665                  # m/s²
 LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+# ----------------------------------------------------------------- E.030-2018
+ZONAS = {4: 0.45, 3: 0.35, 2: 0.25, 1: 0.10}                       # Tabla 1
+SUELO_S = {                                                          # Tabla 3
+    4: {"S0": 0.80, "S1": 1.00, "S2": 1.05, "S3": 1.10},
+    3: {"S0": 0.80, "S1": 1.00, "S2": 1.15, "S3": 1.20},
+    2: {"S0": 0.80, "S1": 1.00, "S2": 1.20, "S3": 1.40},
+    1: {"S0": 0.80, "S1": 1.00, "S2": 1.60, "S3": 2.00},
+}
+SUELO_T = {"S0": (0.3, 3.0), "S1": (0.4, 2.5), "S2": (0.6, 2.0), "S3": (1.0, 1.6)}  # Tabla 4
+CATEGORIAS = {"A - Esencial": 1.5, "B - Importante": 1.3, "C - Común": 1.0}         # Tabla 5
+SISTEMAS = {                                     # R0 (Tabla 7) y CT (Art. 28.4.1)
+    "Pórticos": (8, 35),
+    "Dual": (7, 60),
+    "Muros estructurales": (6, 60),
+    "Muros de ductilidad limitada": (4, 60),
+}
+DERIVA_MAX_CONCRETO = 0.007                                          # Tabla 11
+
+SISMO_DEFECTO = {
+    "zona": 4, "suelo": "S1", "categoria": "C - Común",
+    "sist_x": "Pórticos", "sist_y": "Pórticos",
+    "ia": 1.0, "ip": 1.0, "irregular": False, "c_corto": True,
+    "cm_techo": 100.0, "cv_techo": 100.0,
+}
+
+
+def factor_C(T, TP, TL, corto=False):
+    """Factor de amplificación sísmica (Art. 14). corto: 1+7.5T/TP para T<0.2TP (Art. 29.2)."""
+    if corto and T < 0.2 * TP:
+        return 1.0 + 7.5 * T / TP
+    if T < TP:
+        return 2.5
+    if T < TL:
+        return 2.5 * TP / T
+    return 2.5 * TP * TL / T ** 2
+
+
+def parametros_e030(mod, Tx=None, Ty=None):
+    """Parámetros sísmicos por dirección. Tx/Ty: periodos modales (si no, T = hn/CT)."""
+    s = mod.sismo
+    Z = ZONAS[int(s["zona"])]
+    U = CATEGORIAS[s["categoria"]]
+    S = SUELO_S[int(s["zona"])][s["suelo"]]
+    TP, TL = SUELO_T[s["suelo"]]
+    hn = mod.elev(mod.n_pisos)
+    out = {"Z": Z, "U": U, "S": S, "TP": TP, "TL": TL, "hn": hn,
+           "masa_cv": 0.5 if s["categoria"][0] in "AB" else 0.25}
+    for d, sist, T in (("X", s["sist_x"], Tx), ("Y", s["sist_y"], Ty)):
+        R0, CT = SISTEMAS[sist]
+        R = R0 * float(s["ia"]) * float(s["ip"])
+        estimado = T is None
+        if estimado:
+            T = hn / CT
+        C = factor_C(T, TP, TL)
+        C_R = max(C / R, 0.11)                                     # Art. 28.2.2
+        k = 1.0 if T <= 0.5 else min(0.75 + 0.5 * T, 2.0)          # Art. 28.3.2
+        out[d] = {"sistema": sist, "R0": R0, "R": R, "CT": CT, "T": T,
+                  "T_estimado": estimado, "C": C, "C_R": C_R,
+                  "coef": Z * U * S * C_R, "k": k}
+    return out
+
+
+def espectro_e030(mod, d):
+    """Pseudo-aceleración Sa/g = ZUCS/R para la dirección d ('X' o 'Y')."""
+    p = parametros_e030(mod)
+    T = [round(0.02 * i, 3) for i in range(0, 50)]                 # 0 – 0.98
+    T += [round(1.0 + 0.1 * i, 2) for i in range(0, 20)]           # 1 – 2.9
+    T += [round(3.0 + 0.5 * i, 2) for i in range(0, 15)]           # 3 – 10
+    f = p["Z"] * p["U"] * p["S"] / p[d]["R"]
+    corto = bool(mod.sismo.get("c_corto", True))
+    return T, [round(f * factor_C(t, p["TP"], p["TL"], corto), 6) for t in T]
 
 
 def etiqueta_x(i):
@@ -70,6 +143,7 @@ class Modelo:
             "LOSA20": {"tipo": "Membrana", "e": 0.20, "mat": "fc210",
                         "cm": 100.0, "cv": 200.0},
         }
+        self.sismo = dict(SISMO_DEFECTO)
         self.columnas = {}   # (p, i, j) -> sección
         self.vigas = {}      # (p, (i1,j1), (i2,j2)) -> sección   (nodos ordenados)
         self.losas = {}      # (p, i, j) paño entre ejes i..i+1 / j..j+1 -> sección
@@ -133,6 +207,7 @@ class Modelo:
             "alturas": self.alturas, "ejes_x": self.ejes_x, "ejes_y": self.ejes_y,
             "concretos": self.concretos, "fy": self.fy,
             "sec_frame": self.sec_frame, "sec_losa": self.sec_losa,
+            "sismo": self.sismo,
             "columnas": [[list(k), v] for k, v in self.columnas.items()],
             "vigas": [[[k[0], list(k[1]), list(k[2])], v] for k, v in self.vigas.items()],
             "losas": [[list(k), v] for k, v in self.losas.items()],
@@ -143,6 +218,8 @@ class Modelo:
         self.ejes_x, self.ejes_y = d["ejes_x"], d["ejes_y"]
         self.concretos, self.fy = d["concretos"], d["fy"]
         self.sec_frame, self.sec_losa = d["sec_frame"], d["sec_losa"]
+        self.sismo = dict(SISMO_DEFECTO)
+        self.sismo.update(d.get("sismo", {}))
         self.columnas = {tuple(k): v for k, v in d["columnas"]}
         self.vigas = {(k[0], tuple(k[1]), tuple(k[2])): v for k, v in d["vigas"]}
         self.losas = {tuple(k): v for k, v in d["losas"]}
@@ -266,6 +343,8 @@ class PuenteETABS:
         for nom, d in mod.sec_losa.items():
             self.definir_losa(nom, d)
         self._patrones_y_diafragma()
+        self.escala = {"X": 1.0, "Y": 1.0}
+        self.definir_cargas_y_sismo(mod)
 
         for k, s in mod.columnas.items():
             self.poner_columna(mod, k, s)
@@ -387,16 +466,259 @@ class PuenteETABS:
                   "losa " + nom)
 
     def _patrones_y_diafragma(self):
+        try:
+            self.m.Diaphragm.SetDiaphragm("D1", False)
+        except Exception:
+            pass
+
+    # -- cargas, sismo E.030 y combinaciones E.060 ----------------------------
+    COMBOS_SISMO = ("COMB2", "COMB3", "COMB4", "COMB5", "COMB6", "COMB7", "COMB8", "COMB9")
+
+    def definir_cargas_y_sismo(self, mod, Tx=None, Ty=None):
+        """Patrones, sismo estático y dinámico (E.030), masa y combinaciones (E.060)."""
+        m = self.m
+        p = parametros_e030(mod, Tx, Ty)
+        if not hasattr(self, "escala"):
+            self.escala = {"X": 1.0, "Y": 1.0}
+
+        # 1) Patrones de carga  (Dead = peso propio, ya existe)
+        for nom, tipo, alterno in (("CM", 2, 1), ("CV", 3, 3), ("CVT", 11, 3),
+                                   ("SEX", 5, 5), ("SEY", 5, 5)):
+            for t in (tipo, alterno):
+                try:
+                    if _ret(m.LoadPatterns.Add(nom, t, 0.0, True)) == 0:
+                        break
+                except Exception:
+                    pass
+
+        # 2) Sismo estático: coeficiente ZUCS/R y exponente k, excentricidad 5 %
+        self.actualizar_estatico(p)
+
+        # 3) Espectros E.030 por dirección (Sa/g)
+        for d in ("X", "Y"):
+            T, Sa = espectro_e030(mod, d)
+            self._chk(m.Func.FuncRS.SetUser("E030_" + d, len(T), T, Sa, 0.05),
+                      "función espectro E030_" + d)
+
+        # 4) Caso modal: 3 modos por piso (mínimo 12)
+        nmod = max(12, 3 * mod.n_pisos)
+        ok = False
+        for intento in range(2):
+            try:
+                me = m.LoadCases.ModalEigen
+                if _ret(me.SetCase("Modal")) == 0:
+                    me.SetNumberModes("Modal", nmod, 1)
+                    ok = True
+                    break
+            except Exception:
+                pass
+            try:
+                m.LoadCases.Delete("Modal")
+            except Exception:
+                pass
+        if not ok:
+            try:
+                m.LoadCases.ModalRitz.SetCase("Modal")
+                m.LoadCases.ModalRitz.SetNumberModes("Modal", nmod, 1)
+            except Exception:
+                self.log("  ⚠ Revisa el caso Modal en ETABS (número de modos)")
+
+        # 5) Sismo dinámico: SDX y SDY, CQC, 5 % de amortiguamiento y excentricidad
+        for d, u in (("X", "U1"), ("Y", "U2")):
+            self._caso_espectral("SD" + d, u, "E030_" + d, self.escala[d])
+
+        # 6) Fuente de masa (Art. 26): CM + 50 % ó 25 % CV + 25 % CV de azotea
+        try:
+            r = m.SourceMass.SetMassSource("MASA_E030", True, True, True, True, 3,
+                                           ["CM", "CV", "CVT"], [1.0, p["masa_cv"], 0.25])
+            self._chk(r, "fuente de masa")
+        except Exception as e:
+            self.log("  ⚠ fuente de masa no asignada: %s" % e)
+
+        # 7) Combinaciones E.060 (Art. 9.2)
+        CM = [("Dead", 1.0), ("CM", 1.0)]
+        CV = [("CV", 1.0), ("CVT", 1.0)]
+        f = lambda lst, k: [(c, k * v) for c, v in lst]
+        combos = [("COMB1", f(CM, 1.4) + f(CV, 1.7))]
+        n = 2
+        for sx in ("SDX", "SDY"):
+            for sg in (1.0, -1.0):
+                combos.append(("COMB%d" % n, f(CM, 1.25) + f(CV, 1.25) + [(sx, sg)]))
+                n += 1
+        for sx in ("SDX", "SDY"):
+            for sg in (1.0, -1.0):
+                combos.append(("COMB%d" % n, f(CM, 0.9) + [(sx, sg)]))
+                n += 1
+        for nom, items in combos:
+            self._combo(nom, 0, items)
+        self._combo("ENVOLVENTE", 1, [(c, 1.0) for c, _ in combos], tipo_caso=1)
+        self._combo("SERVICIO", 0, CM + CV)
+        for nom, _ in combos + [("ENVOLVENTE", None)]:
+            try:
+                m.DesignConcrete.SetComboStrength(nom, True)
+            except Exception:
+                pass
+        self.log("  Cargas: CM, CV, CVT (azotea), SEX, SEY, SDX, SDY · "
+                 "COMB1–COMB9, ENVOLVENTE, SERVICIO")
+        return p
+
+    def actualizar_estatico(self, p):
+        for d, flag, nom in (("X", 2, "SEX"), ("Y", 5, "SEY")):
+            try:
+                r = self.m.LoadPatterns.AutoSeismic.SetUserCoefficient(
+                    nom, flag, 0.05, False, 0.0, 0.0, p[d]["coef"], p[d]["k"])
+                self._chk(r, "sismo estático " + nom)
+            except Exception as e:
+                self.log("  ⚠ %s: coeficiente estático no asignado (%s)" % (nom, e))
+
+    def _caso_espectral(self, nom, u, func, escala):
+        rs = self.m.LoadCases.ResponseSpectrum
+        try:
+            rs.SetCase(nom)
+            self._chk(rs.SetLoads(nom, 1, [u], [func], [G * escala], ["Global"], [0.0]),
+                      "caso " + nom)
+            rs.SetModalCase(nom, "Modal")
+            try:
+                rs.SetEccentricity(nom, 0.05)
+            except Exception:
+                pass
+            try:
+                rs.SetDampConstant(nom, 0.05)
+            except Exception:
+                pass
+        except Exception as e:
+            self.log("  ⚠ caso %s: %s" % (nom, e))
+
+    def _combo(self, nom, tipo, items, tipo_caso=0):
         m = self.m
         try:
-            m.LoadPatterns.Add("CM", 2, 0.0, True)                 # Super Dead
-            m.LoadPatterns.Add("CV", 3, 0.0, True)                 # Live
+            m.RespCombo.Delete(nom)
         except Exception:
             pass
+        if not self._chk(m.RespCombo.Add(nom, tipo), "combinación " + nom):
+            return
+        for caso, sf in items:
+            try:
+                m.RespCombo.SetCaseList(nom, tipo_caso, caso, sf)
+            except Exception as e:
+                self.log("  ⚠ %s ← %s: %s" % (nom, caso, e))
+
+    # -- análisis: periodos, escalado del cortante dinámico y derivas ---------
+    def _sel(self, caso):
+        st = self.m.Results.Setup
+        st.DeselectAllCasesAndCombosForOutput()
+        st.SetCaseSelectedForOutput(caso)
+
+    def _cortante(self, caso, d):
+        self._sel(caso)
+        r = self.m.Results.BaseReact(0, [], [], [], [], [], [], [], [], [], 0.0, 0.0, 0.0)
+        F = r[4] if d == "X" else r[5]
+        return max((abs(v) for v in F), default=0.0)
+
+    def _modal(self):
+        self._sel("Modal")
+        r = self.m.Results.ModalParticipatingMassRatios(
+            0, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [])
+        per, ux, uy, sux, suy = r[4], r[5], r[6], r[8], r[9]
+        if not per:
+            raise ErrorETABS("No hay resultados modales")
+        ix = max(range(len(per)), key=lambda i: ux[i])
+        iy = max(range(len(per)), key=lambda i: uy[i])
+        return {"X": per[ix], "Y": per[iy], "masaX": sux[-1], "masaY": suy[-1],
+                "T1": per[0], "n": len(per)}
+
+    def _deriva(self, caso, d):
+        self._sel(caso)
+        r = self.m.Results.StoryDrifts(0, [], [], [], [], [], [], [], [], [], [])
+        pisos, dirs, der = r[1], r[5], r[6]
+        mejor, piso = 0.0, "-"
+        for st, di, v in zip(pisos, dirs, der):
+            if str(di).upper().startswith(d) and abs(v) > mejor:
+                mejor, piso = abs(v), st
+        return mejor, piso
+
+    def _correr(self):
+        self._chk(self.m.Analyze.RunAnalysis(), "RunAnalysis")
+
+    def _desbloquear(self):
         try:
-            m.Diaphragm.SetDiaphragm("D1", False)
+            self.m.SetModelIsLocked(False)
         except Exception:
             pass
+
+    def guardar_si_hace_falta(self, carpeta):
+        import os, time
+        try:
+            actual = self.m.GetModelFilename(True)
+        except Exception:
+            actual = ""
+        if isinstance(actual, (list, tuple)):
+            actual = actual[0] if actual else ""
+        if actual and str(actual).upper().endswith(".EDB") and os.path.isabs(str(actual)):
+            self.m.File.Save(str(actual))
+            return str(actual)
+        os.makedirs(carpeta, exist_ok=True)
+        ruta = os.path.join(carpeta, "Modelo_%s.EDB" % time.strftime("%Y%m%d_%H%M%S"))
+        self._chk(self.m.File.Save(ruta), "guardar modelo")
+        return ruta
+
+    def analizar_e030(self, mod, carpeta):
+        """Analiza, actualiza el estático con T modal, escala el dinámico y revisa derivas."""
+        rep = []
+        ruta = self.guardar_si_hace_falta(carpeta)
+        rep.append("Modelo guardado en: %s" % ruta)
+        self.log("Analizando (1/3)…")
+        self._correr()
+        md = self._modal()
+        p = parametros_e030(mod, md["X"], md["Y"])
+
+        self._desbloquear()
+        self.actualizar_estatico(p)
+        self.log("Analizando (2/3) con periodos modales…")
+        self._correr()
+
+        pct = 0.90 if mod.sismo.get("irregular") else 0.80             # Art. 29.4
+        filas = {}
+        for d in ("X", "Y"):
+            ve = self._cortante("SE" + d, d)
+            vd = self._cortante("SD" + d, d) / max(self.escala[d], 1e-9)   # sin escala
+            f = max(1.0, pct * ve / vd) if vd > 0 else 1.0
+            self.escala[d] = f
+            filas[d] = (ve, vd, f)
+
+        self._desbloquear()
+        for d, u in (("X", "U1"), ("Y", "U2")):
+            self._caso_espectral("SD" + d, u, "E030_" + d, self.escala[d])
+        self.log("Analizando (3/3) con sismo dinámico escalado…")
+        self._correr()
+
+        fac = 0.85 if mod.sismo.get("irregular") else 0.75             # Art. 31.1
+        rep.append("")
+        rep.append("Z=%.2f  U=%.2f  S=%.2f  TP=%.2f s  TL=%.2f s  ·  %d modos"
+                   % (p["Z"], p["U"], p["S"], p["TP"], p["TL"], md["n"]))
+        rep.append("Masa participativa acumulada: X = %.1f %%   Y = %.1f %%%s" % (
+            md["masaX"] * 100, md["masaY"] * 100,
+            "" if min(md["masaX"], md["masaY"]) >= 0.9 else "   ⚠ < 90 %: aumenta modos"))
+        for d in ("X", "Y"):
+            q = p[d]
+            ve, vd, f = filas[d]
+            der, piso = self._deriva("SD" + d, d)
+            der = der / f                       # Art. 29.4: desplazamientos sin escalar
+            inel = der * fac * q["R"]
+            rep.append("")
+            rep.append("── Dirección %s  (%s, R = %g)" % (d, q["sistema"], q["R"]))
+            rep.append("  T = %.3f s   C = %.3f   k = %.2f   ZUCS/R = %.4f"
+                       % (q["T"], q["C"], q["k"], q["coef"]))
+            rep.append("  V estático = %.2f t   V dinámico = %.2f t   (%.0f %%)"
+                       % (ve, vd, 100 * vd / ve if ve else 0))
+            rep.append("  Factor de escala dinámico = %.3f  (mínimo %d %% del estático)"
+                       % (f, pct * 100))
+            rep.append("  Deriva máx: %.5f elástica → %.5f inelástica (×%.2fR) en %s  %s"
+                       % (der, inel, fac, piso,
+                          "✔ ≤ 0.007" if inel <= DERIVA_MAX_CONCRETO else "✖ > 0.007"))
+        for linea in rep:
+            self.log(linea)
+        return rep
 
     # -- elementos ------------------------------------------------------------
     def _frame(self, tipo, key, coords, sec):
@@ -443,9 +765,13 @@ class PuenteETABS:
             except Exception:
                 pass
         if d:
+            techo = key[0] == mod.n_pisos and mod.n_pisos > 1
+            cm = mod.sismo.get("cm_techo", d["cm"]) if techo else d["cm"]
+            cv = mod.sismo.get("cv_techo", d["cv"]) if techo else d["cv"]
             try:
-                m.AreaObj.SetLoadUniform(nom, "CM", d["cm"] / 1000.0, 10, True, "Global")
-                m.AreaObj.SetLoadUniform(nom, "CV", d["cv"] / 1000.0, 10, True, "Global")
+                m.AreaObj.SetLoadUniform(nom, "CM", cm / 1000.0, 10, True, "Global")
+                m.AreaObj.SetLoadUniform(nom, "CVT" if techo else "CV", cv / 1000.0,
+                                         10, True, "Global")
             except Exception:
                 pass
 
