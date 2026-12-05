@@ -705,7 +705,12 @@ class PuenteETABS:
 
     def definir_frame(self, nom, d, mod=None):
         m = self.m
-        self._chk(m.PropFrame.SetRectangle(nom, d["mat"], d["h"], d["b"]), "sección " + nom)
+        if d["tipo"] == "Columna":
+            # En ETABS el peralte (t3) de una columna vertical va a lo largo de X y el
+            # ancho (t2) a lo largo de Y; la planta del Modelador dibuja b en X y h en Y.
+            self._chk(m.PropFrame.SetRectangle(nom, d["mat"], d["b"], d["h"]), "sección " + nom)
+        else:
+            self._chk(m.PropFrame.SetRectangle(nom, d["mat"], d["h"], d["b"]), "sección " + nom)
         if d["tipo"] == "Columna":
             ok = False
             for barra, estribo in (("#6", "#3"), ("#5", "#3"), ("19", "10"), ("16", "10"),

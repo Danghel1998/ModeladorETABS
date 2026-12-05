@@ -127,6 +127,16 @@ chk(m4.vigas == mod.vigas and m4.sismo == mod.sismo, "guardar/abrir proyecto")
 mod.ruta_edb = r"C:\\Obra\\Modelo.EDB"; mod.guardar(f); m5 = Modelo(); m5.abrir(f)
 chk(m5.ruta_edb == mod.ruta_edb, "el proyecto recuerda la ruta del .EDB")
 
+# 5b. orientación de columnas: b en X, h en Y (t3 = b); vigas: t3 = h
+rects = {a[0]: a[2:] for (n, a) in sap.log if n == "PropFrame.SetRectangle"}
+chk(rects["C40x40"] == (0.4, 0.4), "columna cuadrada")
+sap3 = Sap(); b3 = PuenteETABS(log=lambda x: None, sap_model=sap3)
+b3.definir_frame("C30x70", {"tipo": "Columna", "b": 0.3, "h": 0.7, "mat": "fc210"})
+b3.definir_frame("V25x50", {"tipo": "Viga", "b": 0.25, "h": 0.5, "mat": "fc210"})
+r3 = {a[0]: a[2:] for (n, a) in sap3.log if n == "PropFrame.SetRectangle"}
+chk(r3["C30x70"] == (0.3, 0.7), "columna: t3 = b (X), t2 = h (Y)")
+chk(r3["V25x50"] == (0.5, 0.25), "viga: t3 = h, t2 = b")
+
 # 6. deshacer / rehacer
 mh = modelo(); hh = Historial(lambda: mh)
 enviados = []
