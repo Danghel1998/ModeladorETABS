@@ -77,3 +77,11 @@ python modelador_etabs.py
 ```
 
 O doble clic en `ejecutar.bat`.
+
+## Dónde se guarda el modelo de ETABS
+
+En la pestaña **ETABS** puedes elegir con *Elegir dónde guardar…* la ruta del `.EDB`. Cada vez que
+reconstruyes (por ejemplo tras cambiar la geometría) o analizas, el modelo se guarda **encima del mismo
+archivo**, así no se llena la carpeta de copias. Si no eliges ruta, se usa `~/ModeladorETABS/Modelo.EDB`
+(se sobreescribe también); desmarcando la casilla se vuelven a crear archivos con fecha y hora.
+La ruta se guarda dentro del proyecto `.json`.

@@ -9,6 +9,7 @@ Entradas de usuario: dimensiones en m, f'c y fy en kg/cm², cargas en kgf/m².
 """
 import json
 import math
+import os
 
 UNIDADES_TON_M = 12          # eUnits.Ton_m_C
 KGCM2_A_TM2 = 10.0           # 1 kg/cm² = 10 tonf/m²
@@ -312,6 +313,7 @@ class Modelo:
                         "cm": 100.0, "cv": 200.0},
         }
         self.sismo = dict(SISMO_DEFECTO)
+        self.ruta_edb = None   # dónde guardar el .EDB de ETABS (opcional)
         self.columnas = {}   # (p, i, j) -> sección
         self.vigas = {}      # (p, (i1,j1), (i2,j2)) -> sección   (nodos ordenados)
         self.losas = {}      # (p, i, j) paño entre ejes i..i+1 / j..j+1 -> sección
@@ -375,7 +377,7 @@ class Modelo:
             "alturas": self.alturas, "ejes_x": self.ejes_x, "ejes_y": self.ejes_y,
             "concretos": self.concretos, "fy": self.fy,
             "sec_frame": self.sec_frame, "sec_losa": self.sec_losa,
-            "sismo": self.sismo,
+            "sismo": self.sismo, "ruta_edb": self.ruta_edb,
             "columnas": [[list(k), v] for k, v in self.columnas.items()],
             "vigas": [[[k[0], list(k[1]), list(k[2])], v] for k, v in self.vigas.items()],
             "losas": [[list(k), v] for k, v in self.losas.items()],
@@ -388,6 +390,7 @@ class Modelo:
         self.sec_frame, self.sec_losa = d["sec_frame"], d["sec_losa"]
         self.sismo = dict(SISMO_DEFECTO)
         self.sismo.update(d.get("sismo", {}))
+        self.ruta_edb = d.get("ruta_edb")
         self.columnas = {tuple(k): v for k, v in d["columnas"]}
         self.vigas = {(k[0], tuple(k[1]), tuple(k[2])): v for k, v in d["vigas"]}
         self.losas = {tuple(k): v for k, v in d["losas"]}
@@ -422,6 +425,9 @@ class ErrorETABS(Exception):
     pass
 
 
+CARPETA_DEFECTO = os.path.join(os.path.expanduser("~"), "ModeladorETABS")
+
+
 class PuenteETABS:
     """Envía el modelo a ETABS 22 vía API. Si sap_model se pasa, se usa directo (pruebas)."""
 
@@ -431,6 +437,8 @@ class PuenteETABS:
         self.m = sap_model
         self.nombres = {}        # ('C'|'V'|'L', key) -> nombre en ETABS
         self.mat_acero = "fy4200"
+        self.ruta_fija = None    # .EDB elegido por el usuario (se sobreescribe)
+        self.sobreescribir = True  # sin ruta elegida: siempre el mismo Modelo.EDB
 
     @property
     def conectado(self):
@@ -551,6 +559,10 @@ class PuenteETABS:
         self.refrescar()
         self.log("Modelo construido: %d columnas, %d vigas, %d losas"
                  % (len(mod.columnas), len(mod.vigas), len(mod.losas)))
+        try:                      # deja el .EDB al día (sobreescribe el anterior)
+            self.guardar_si_hace_falta(CARPETA_DEFECTO)
+        except Exception as e:
+            self.log("  ⚠ No se pudo guardar el .EDB: %s" % e)
 
     @staticmethod
     def _uniforme(ords):
@@ -962,10 +974,14 @@ class PuenteETABS:
     def guardar_si_hace_falta(self, carpeta):
         """Guarda el modelo (ETABS necesita un .EDB guardado para analizar)."""
         import os, time
-        ruta = getattr(self, "ruta_edb", None)
+        ruta = self.ruta_fija or getattr(self, "ruta_edb", None)
         if not ruta:
             os.makedirs(carpeta, exist_ok=True)
-            ruta = os.path.join(carpeta, "Modelo_%s.EDB" % time.strftime("%Y%m%d_%H%M%S"))
+            nombre = "Modelo.EDB" if self.sobreescribir else \
+                "Modelo_%s.EDB" % time.strftime("%Y%m%d_%H%M%S")
+            ruta = os.path.join(carpeta, nombre)
+        else:
+            os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
         self.log("  Guardando modelo en %s…" % ruta)
         r = self.m.File.Save(ruta)
         if _ret(r) != 0:

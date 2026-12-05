@@ -14,7 +14,7 @@ from tkinter.scrolledtext import ScrolledText
 import os
 from nucleo import (Modelo, PuenteETABS, ErrorETABS, leer_lista, acumular,
                     etiqueta_x, etiqueta_y, parametros_e030, espectro_e030,
-                    ZONAS, SUELO_T, CATEGORIAS, SISTEMAS)
+                    ZONAS, SUELO_T, CATEGORIAS, SISTEMAS, CARPETA_DEFECTO)
 
 COL_FONDO = "#1e2229"
 COL_GRILLA = "#4b5563"
@@ -28,7 +28,7 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.4.3  (E.030 / E.060)")
+        self.title("Modelador ETABS en vivo  ·  v0.4.4  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
         self._poner_icono()
@@ -475,7 +475,8 @@ class App(tk.Tk):
             messagebox.showinfo("ETABS", "El modelo no tiene elementos todavía.")
             return
         self._leer_sismo()
-        carpeta = os.path.join(os.path.expanduser("~"), "ModeladorETABS")
+        carpeta = CARPETA_DEFECTO
+        self._actualizar_edb()
         self.config(cursor="watch")
         self.log("Iniciando análisis E.030…")
         self.update()
@@ -515,11 +516,25 @@ class App(tk.Tk):
         ttk.Button(f, text="3. Analizar · escalar sismo · derivas", style="Acento.TButton",
                    command=self.analizar).pack(fill="x", pady=3)
         ttk.Checkbutton(f, text="Modo en vivo (cada cambio va directo a ETABS)",
-                        variable=self.vivo).pack(anchor="w", pady=10)
+                        variable=self.vivo).pack(anchor="w", pady=(10, 4))
+        g = ttk.LabelFrame(f, text="Archivo del modelo ETABS (.EDB)", padding=6)
+        g.pack(fill="x", pady=(0, 8))
+        self.lbl_edb = ttk.Label(g, text="", wraplength=290, justify="left")
+        self.lbl_edb.pack(anchor="w")
+        fb = ttk.Frame(g)
+        fb.pack(fill="x", pady=3)
+        ttk.Button(fb, text="Elegir dónde guardar…", command=self.elegir_edb).pack(side="left")
+        ttk.Button(fb, text="Abrir carpeta", command=self.abrir_carpeta_edb).pack(side="left", padx=4)
+        self.v_sobre = tk.BooleanVar(value=True)
+        ttk.Checkbutton(g, text="Sobreescribir este mismo modelo al reconstruir / analizar",
+                        variable=self.v_sobre, command=self._actualizar_edb).pack(anchor="w")
+        self._actualizar_edb()
         ttk.Label(f, justify="left", foreground="#374151", wraplength=300, text=(
             "• Conectar usa el ETABS que tengas abierto; si no hay, lo abre.\n\n"
-            "• Construir crea un modelo NUEVO en ETABS (se pierde lo que haya sin "
-            "guardar ahí) con pisos, ejes, materiales, secciones y todos los elementos.\n\n"
+            "• Construir arma el modelo en ETABS (se pierde lo que haya sin guardar ahí) "
+            "con pisos, ejes, materiales, secciones y todos los elementos, y lo guarda "
+            "en el .EDB de arriba, sobreescribiendo el anterior: así cambias la "
+            "geometría y reconstruyes sin llenar la carpeta de archivos.\n\n"
             "• Después, con Modo en vivo, cada columna, viga o losa que pongas o borres "
             "aquí se crea o borra en ETABS al instante.\n\n"
             "• Las columnas del 1er piso quedan empotradas. Las losas llevan diafragma "
@@ -1223,6 +1238,43 @@ class App(tk.Tk):
             self.config(cursor="")
             self._estado()
 
+    # -- archivo .EDB ---------------------------------------------------------
+    def _ruta_edb_actual(self):
+        return self.mod.ruta_edb or os.path.join(CARPETA_DEFECTO, "Modelo.EDB")
+
+    def _actualizar_edb(self):
+        elegida = self.mod.ruta_edb
+        if elegida:
+            txt = "Guardará siempre en:\n" + elegida
+        elif self.v_sobre.get():
+            txt = "Sin elegir: se sobreescribe\n" + self._ruta_edb_actual()
+        else:
+            txt = "Sin elegir: un archivo nuevo con fecha y hora en\n" + CARPETA_DEFECTO
+        self.lbl_edb.config(text=txt)
+        self.etabs.ruta_fija = elegida
+        self.etabs.sobreescribir = self.v_sobre.get()
+
+    def elegir_edb(self):
+        act = self._ruta_edb_actual()
+        r = filedialog.asksaveasfilename(
+            title="Dónde guardar el modelo de ETABS",
+            defaultextension=".EDB", filetypes=[("Modelo ETABS", "*.EDB"), ("Todos", "*.*")],
+            initialdir=os.path.dirname(act) if os.path.isdir(os.path.dirname(act)) else None,
+            initialfile=os.path.basename(act), confirmoverwrite=False)
+        if not r:
+            return
+        self.mod.ruta_edb = os.path.normpath(r)
+        self._actualizar_edb()
+        self.log("Modelo ETABS se guardará en: %s (se sobreescribe en cada construcción)" % self.mod.ruta_edb)
+
+    def abrir_carpeta_edb(self):
+        carpeta = os.path.dirname(self._ruta_edb_actual())
+        try:
+            os.makedirs(carpeta, exist_ok=True)
+            os.startfile(carpeta)
+        except Exception as e:
+            messagebox.showerror("Carpeta", str(e))
+
     def construir(self, preguntar=True):
         if not self.etabs.conectado:
             self.conectar()
@@ -1230,13 +1282,15 @@ class App(tk.Tk):
                 return
         if preguntar and not messagebox.askyesno(
                 "Construir en ETABS",
-                "Se creará un modelo NUEVO en ETABS con todo lo de esta interfaz.\n"
+                "Se armará el modelo en ETABS con todo lo de esta interfaz y se guardará en:\n"
+                + self._ruta_edb_actual() + "\n(se sobreescribe si ya existe).\n"
                 "Lo que tengas abierto en ETABS sin guardar se perderá.\n\n¿Continuar?"):
             return
         self.config(cursor="watch")
         self.update()
         try:
             self.log("Construyendo modelo en ETABS…")
+            self._actualizar_edb()
             self.etabs.construir(self.mod)
         except Exception as e:
             import traceback
@@ -1255,6 +1309,7 @@ class App(tk.Tk):
         self.mod = Modelo()
         self.etabs.nombres.clear()
         self.ruta = None
+        self._actualizar_edb()
         self._cargar_geometria_en_campos()
         self._refrescar_listas()
         self.redibujar()
@@ -1270,6 +1325,7 @@ class App(tk.Tk):
             return
         self.ruta = r
         self.etabs.nombres.clear()
+        self._actualizar_edb()
         self.piso.set(self.mod.n_pisos)
         self._cargar_geometria_en_campos()
         self._refrescar_listas()

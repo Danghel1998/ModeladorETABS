@@ -83,6 +83,8 @@ mod = modelo()
 sap = Sap(); sap._o["Func"] = Func(); t = Tbl(); sap._o["DatabaseTables"] = t
 log = []
 b = PuenteETABS(log=log.append, sap_model=sap)
+carp_t = tempfile.mkdtemp()
+b.ruta_fija = os.path.join(carp_t, "sub", "Mi_Modelo.EDB")
 b.construir(mod)
 L = [c[0] for c in sap.log]
 chk("✖" not in "\n".join(log), "construir sin pasos fallidos")
@@ -106,9 +108,23 @@ m2 = modelo(); del m2.losas[(2, 2, 1)]
 chk(any(x[1] == "Esquinas entrantes" for x in irregularidades_geometricas(m2)), "esquina entrante")
 m3 = modelo(); del m3.columnas[(1, 1, 1)]
 chk(any("Discontinuidad" in x[1] for x in irregularidades_geometricas(m3)), "discontinuidad de columnas")
+# 4b. .EDB: ruta elegida y sobreescritura (no crea archivos nuevos en cada corrida)
+rutas = [a[0] for (n, a) in sap.log if n == "File.Save"]
+chk(rutas and all(r == b.ruta_fija for r in rutas), "guarda siempre en la ruta elegida")
+chk(os.path.isdir(os.path.dirname(b.ruta_fija)), "crea la carpeta elegida")
+sap2 = Sap(); sap2._o["Func"] = Func(); sap2._o["DatabaseTables"] = Tbl()
+b2 = PuenteETABS(log=lambda x: None, sap_model=sap2)
+carp = tempfile.mkdtemp()
+r1 = b2.guardar_si_hace_falta(carp); b2.ruta_edb = None; r2 = b2.guardar_si_hace_falta(carp)
+chk(r1 == r2 == os.path.join(carp, "Modelo.EDB"), "sin ruta elegida sobreescribe Modelo.EDB")
+b2.ruta_edb = None; b2.sobreescribir = False
+r3 = b2.guardar_si_hace_falta(carp)
+chk(os.path.basename(r3) != "Modelo.EDB", "sin sobreescribir usa nombre con fecha")
 # 5. archivo
 f = os.path.join(tempfile.mkdtemp(), "m.json"); mod.guardar(f); m4 = Modelo(); m4.abrir(f)
 chk(m4.vigas == mod.vigas and m4.sismo == mod.sismo, "guardar/abrir proyecto")
+mod.ruta_edb = r"C:\\Obra\\Modelo.EDB"; mod.guardar(f); m5 = Modelo(); m5.abrir(f)
+chk(m5.ruta_edb == mod.ruta_edb, "el proyecto recuerda la ruta del .EDB")
 
 print("\n%d fallas" % len(errores))
 sys.exit(1 if errores else 0)
