@@ -425,6 +425,70 @@ class ErrorETABS(Exception):
     pass
 
 
+class Historial:
+    """Deshacer / rehacer de columnas, vigas y losas (instantáneas del modelo)."""
+
+    def __init__(self, obtener_modelo, limite=200):
+        self.mod = obtener_modelo       # función que devuelve el Modelo actual
+        self.limite = limite
+        self.reiniciar()
+
+    def instantanea(self):
+        m = self.mod()
+        return (dict(m.columnas), dict(m.vigas), dict(m.losas))
+
+    def reiniciar(self):
+        self.pasado, self.futuro = [], []
+        self.previo = self.instantanea()
+
+    def registrar(self):
+        """Llamar al terminar cada acción del usuario."""
+        act = self.instantanea()
+        if act == self.previo:
+            return False
+        self.pasado.append(self.previo)
+        del self.pasado[:-self.limite]
+        self.futuro.clear()
+        self.previo = act
+        return True
+
+    @property
+    def puede_deshacer(self):
+        return bool(self.pasado)
+
+    @property
+    def puede_rehacer(self):
+        return bool(self.futuro)
+
+    def _ir_a(self, destino, poner, borrar):
+        m = self.mod()
+        sf, sl = m.sec_frame, m.sec_losa
+        for tipo, dic, d, existe in (("C", m.columnas, destino[0], sf),
+                                     ("V", m.vigas, destino[1], sf),
+                                     ("L", m.losas, destino[2], sl)):
+            for k in [k for k in dic if k not in d]:
+                borrar(tipo, k)
+            for k, sec in d.items():
+                if dic.get(k) != sec and sec in existe:
+                    poner[tipo](k, sec)
+        self.previo = self.instantanea()
+
+    def deshacer(self, poner, borrar):
+        """poner = {'C': fn(key, sec), 'V': ..., 'L': ...}; borrar = fn(tipo, key)."""
+        if not self.pasado:
+            return False
+        self.futuro.append(self.instantanea())
+        self._ir_a(self.pasado.pop(), poner, borrar)
+        return True
+
+    def rehacer(self, poner, borrar):
+        if not self.futuro:
+            return False
+        self.pasado.append(self.instantanea())
+        self._ir_a(self.futuro.pop(), poner, borrar)
+        return True
+
+
 CARPETA_DEFECTO = os.path.join(os.path.expanduser("~"), "ModeladorETABS")
 
 

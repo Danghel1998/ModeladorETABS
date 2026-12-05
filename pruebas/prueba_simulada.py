@@ -127,5 +127,36 @@ chk(m4.vigas == mod.vigas and m4.sismo == mod.sismo, "guardar/abrir proyecto")
 mod.ruta_edb = r"C:\\Obra\\Modelo.EDB"; mod.guardar(f); m5 = Modelo(); m5.abrir(f)
 chk(m5.ruta_edb == mod.ruta_edb, "el proyecto recuerda la ruta del .EDB")
 
+# 6. deshacer / rehacer
+mh = modelo(); hh = Historial(lambda: mh)
+enviados = []
+def _set(dic):
+    def f(k, s): dic[k] = s; enviados.append(("set", k, s))
+    return f
+poner = {"C": _set(mh.columnas), "V": _set(mh.vigas), "L": _set(mh.losas)}
+def _borrar(tipo, k):
+    {"C": mh.columnas, "V": mh.vigas, "L": mh.losas}[tipo].pop(k, None); enviados.append(("del", tipo, k))
+n0 = len(mh.columnas)
+mh.columnas[(1, 0, 0)] = "C30x70"; hh.registrar()           # cambiar sección
+del mh.columnas[(2, 1, 1)]; hh.registrar()                    # borrar una columna
+mh.sec_frame["C30x70"] = {"tipo": "Columna", "b": .3, "h": .7, "mat": "fc210"}
+chk(hh.puede_deshacer and not hh.puede_rehacer, "historial registra acciones")
+chk(hh.deshacer(poner, _borrar) and mh.columnas.get((2, 1, 1)) == "C40x40", "deshacer restaura columna borrada")
+chk(("set", (2, 1, 1), "C40x40") in enviados, "deshacer avisa a ETABS (set)")
+chk(hh.deshacer(poner, _borrar) and mh.columnas[(1, 0, 0)] == "C40x40", "deshacer revierte el cambio de sección")
+chk(not hh.puede_deshacer, "sin más que deshacer")
+chk(hh.rehacer(poner, _borrar) and mh.columnas[(1, 0, 0)] == "C30x70", "rehacer reaplica")
+del mh.vigas[mh.clave_viga(1, (0, 0), (1, 0))]; del mh.losas[(3, 0, 0)]; hh.registrar()
+chk(not hh.puede_rehacer, "una acción nueva borra el rehacer")
+chk(hh.registrar() is False, "registrar sin cambios no agrega pasos")
+mh.columnas.pop((1, 1, 1)); hh.registrar()
+enviados.clear()
+hh.deshacer(poner, _borrar)
+chk(enviados == [("set", (1, 1, 1), "C40x40")], "solo se envía la diferencia a ETABS")
+mh.columnas[(4, 2, 2)] = "C40x40"; hh.registrar(); enviados.clear()
+hh.deshacer(poner, _borrar)
+chk(enviados == [("del", "C", (4, 2, 2))], "deshacer una columna nueva la borra en ETABS")
+hh.reiniciar(); chk(not hh.puede_deshacer, "reiniciar limpia el historial")
+
 print("\n%d fallas" % len(errores))
 sys.exit(1 if errores else 0)

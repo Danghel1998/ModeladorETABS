@@ -14,7 +14,7 @@ from tkinter.scrolledtext import ScrolledText
 import os
 from nucleo import (Modelo, PuenteETABS, ErrorETABS, leer_lista, acumular,
                     etiqueta_x, etiqueta_y, parametros_e030, espectro_e030,
-                    ZONAS, SUELO_T, CATEGORIAS, SISTEMAS, CARPETA_DEFECTO)
+                    ZONAS, SUELO_T, CATEGORIAS, SISTEMAS, CARPETA_DEFECTO, Historial)
 
 COL_FONDO = "#1e2229"
 COL_GRILLA = "#4b5563"
@@ -28,7 +28,7 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.4.5  (E.030 / E.060)")
+        self.title("Modelador ETABS en vivo  ·  v0.4.6  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
         self._poner_icono()
@@ -48,7 +48,13 @@ class App(tk.Tk):
 
         self._estilos()
         self._menu()
+        self.hist = Historial(lambda: self.mod)
         self._ui()
+        for tecla in ("<Control-z>", "<Control-Z>"):
+            self.bind(tecla, self.deshacer)
+        for tecla in ("<Control-y>", "<Control-Y>", "<Control-Shift-z>", "<Control-Shift-Z>"):
+            self.bind(tecla, self.rehacer)
+        self._estado_hist()
         self._cargar_geometria_en_campos()
         self._refrescar_listas()
         self.after(100, self.redibujar)
@@ -91,6 +97,10 @@ class App(tk.Tk):
         a.add_separator()
         a.add_command(label="Salir", command=self.destroy)
         mb.add_cascade(label="Archivo", menu=a)
+        ed = tk.Menu(mb, tearoff=0)
+        ed.add_command(label="Deshacer\tCtrl+Z", command=self.deshacer)
+        ed.add_command(label="Rehacer\tCtrl+Y", command=self.rehacer)
+        mb.add_cascade(label="Edición", menu=ed)
         e = tk.Menu(mb, tearoff=0)
         e.add_command(label="Conectar con ETABS", command=self.conectar)
         e.add_command(label="Construir / sincronizar todo", command=self.construir)
@@ -168,6 +178,11 @@ class App(tk.Tk):
         self.sp_piso.pack(side="left")
         self.sp_piso.bind("<Return>", lambda e: self.redibujar())
         ttk.Checkbutton(b, text="Todos los pisos", variable=self.todos).pack(side="left", padx=6)
+        ttk.Separator(b, orient="vertical").pack(side="left", fill="y", padx=6)
+        self.btn_des = ttk.Button(b, text="↶ Deshacer", command=self.deshacer)
+        self.btn_des.pack(side="left", padx=2)
+        self.btn_reh = ttk.Button(b, text="↷ Rehacer", command=self.rehacer)
+        self.btn_reh.pack(side="left", padx=2)
 
         b2 = ttk.Frame(padre)
         b2.pack(fill="x", pady=(0, 2))
@@ -647,6 +662,8 @@ class App(tk.Tk):
         m = self.mod
         m.alturas, m.ejes_x, m.ejes_y = alt, acumular(sx), acumular(sy)
         m.depurar()
+        self.hist.reiniciar()
+        self._estado_hist()
         self._info_geo()
         self._leer_sismo()
         self.redibujar()
@@ -865,7 +882,41 @@ class App(tk.Tk):
         if dic.pop(key, None) is not None and self._en_vivo():
             self._api(self.etabs.quitar, tipo, key)
 
+    # -- deshacer / rehacer ---------------------------------------------------
+    def _estado_hist(self):
+        h = self.hist
+        self.btn_des.config(state="normal" if h.puede_deshacer else "disabled")
+        self.btn_reh.config(state="normal" if h.puede_rehacer else "disabled")
+
+    def _foco_en_campo(self):
+        try:
+            return isinstance(self.focus_get(), (tk.Entry, ttk.Entry, ttk.Combobox, ttk.Spinbox))
+        except Exception:
+            return False
+
+    def _paso_hist(self, rehacer, evento):
+        if evento is not None and self._foco_en_campo():
+            return
+        h = self.hist
+        poner = {"C": self.set_columna, "V": self.set_viga, "L": self.set_losa}
+        self.nodo_ini = None
+        hecho = (h.rehacer if rehacer else h.deshacer)(poner, self.borrar)
+        nombre = "Rehacer" if rehacer else "Deshacer"
+        if not hecho:
+            self.log("Nada que %s" % nombre.lower())
+        else:
+            self._fin_lote(nombre)
+        self._estado_hist()
+
+    def deshacer(self, evento=None):
+        self._paso_hist(False, evento)
+
+    def rehacer(self, evento=None):
+        self._paso_hist(True, evento)
+
     def _fin_lote(self, texto):
+        self.hist.registrar()
+        self._estado_hist()
         if self._en_vivo():
             self.etabs.refrescar()
         if texto:
@@ -1072,6 +1123,7 @@ class App(tk.Tk):
         self.dibujar_planta()
 
     def clic_planta(self, e):
+        self.cv.focus_set()                 # para que Ctrl+Z funcione tras dibujar
         modo, m = self.modo.get(), self.mod
         pisos = self._pisos_objetivo()
         if modo == "Columna":
@@ -1309,6 +1361,8 @@ class App(tk.Tk):
         self.etabs.nombres.clear()
         self.ruta = None
         self._actualizar_edb()
+        self.hist.reiniciar()
+        self._estado_hist()
         self._cargar_geometria_en_campos()
         self._refrescar_listas()
         self.redibujar()
@@ -1325,6 +1379,8 @@ class App(tk.Tk):
         self.ruta = r
         self.etabs.nombres.clear()
         self._actualizar_edb()
+        self.hist.reiniciar()
+        self._estado_hist()
         self.piso.set(self.mod.n_pisos)
         self._cargar_geometria_en_campos()
         self._refrescar_listas()

@@ -85,3 +85,9 @@ reconstruyes (por ejemplo tras cambiar la geometría) o analizas, el modelo se g
 archivo**, así no se llena la carpeta de copias. Si no eliges ruta, se usa `~/ModeladorETABS/Modelo.EDB`
 (se sobreescribe también); desmarcando la casilla se vuelven a crear archivos con fecha y hora.
 La ruta se guarda dentro del proyecto `.json`.
+
+## Deshacer / Rehacer
+
+Botones **↶ Deshacer** y **↷ Rehacer** en la barra de dibujo, menú **Edición**, o **Ctrl+Z** / **Ctrl+Y**.
+Cubren columnas, vigas y losas (también el relleno rápido y copiar piso). Con el modo en vivo,
+ETABS recibe solo las diferencias. El historial se reinicia al abrir, crear nuevo o cambiar la geometría.
