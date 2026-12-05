@@ -2,6 +2,8 @@
 
 Programa de escritorio para Windows: defines pisos, ejes, materiales y secciones, dibujas columnas, vigas y losas en planta, ves el modelo en 3D y **ETABS 22 lo va creando al mismo tiempo** mediante su API.
 
+Desde la versión 0.4 la interfaz tiene el mismo estilo que **EstructuraPro**: cabecera con las acciones (Abrir, Guardar, Conectar, Construir, Analizar, En vivo), pestañas arriba, la planta para dibujar al centro, la **vista 3D siempre visible al costado** (con ejes, niveles y vistas en planta y elevación) y el registro abajo. La vista anterior sigue disponible con `python modelador_etabs.py --clasico`.
+
 ## Instalar
 
 1. Entra a **Releases** (columna derecha de este repositorio).
@@ -9,7 +11,7 @@ Programa de escritorio para Windows: defines pisos, ejes, materiales y secciones
    - También está `Modelador.ETABS.exe`, versión portable que no necesita instalarse.
    - Windows puede mostrar "Windows protegió su PC" porque el programa no está firmado: **Más información → Ejecutar de todas formas**.
 
-Requisito: ETABS 22 instalado en la misma computadora.
+Requisito: ETABS 22 instalado en la misma computadora (y WebView2, que ya viene con Windows 10/11).
 
 ## Uso
 

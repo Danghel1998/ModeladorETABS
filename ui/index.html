@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Modelador ETABS</title>
+<link rel="icon" href="icono.png">
+<link rel="stylesheet" href="vendor/archivo.css">
+<style>
+/* Mismo lenguaje visual que EstructuraPro: papel/grafito, rojo de acento, Archivo */
+:root{color-scheme:light dark;--bg:light-dark(#f6f6f3,#111316);--card:light-dark(#fff,#1a1d21);--ink:light-dark(#15181c,#e8eaed);--mute:light-dark(#5b626b,#9aa2ab);--line:light-dark(#dcdedf,#2c3036);--acc:light-dark(#c9361f,#ff6b52);--ok:light-dark(#16804a,#4cc487);--bad:light-dark(#c62f25,#ff6a5e);--warn:light-dark(#9a620a,#e6aa4b);--sel:light-dark(#1d5fd1,#7fb0ff);--col:light-dark(#2f6fd6,#6ea4ff);--vig:light-dark(#c47a0b,#f2a93b);--los:light-dark(#8a94a3,#7d8796);--mw:40vw;--logh:34px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums;padding-right:var(--mw);overflow:hidden;display:flex;flex-direction:column}
+h1,h2,h3{line-height:1.1;margin:0}h2{font-size:20px;font-weight:800}h3{font-size:15px;font-weight:600}
+button,input,select{font:inherit;color:inherit}
+.btn{min-height:38px;padding:7px 13px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:var(--mute)}.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}.btn.sm{min-height:30px;padding:3px 10px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:default}
+.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
+input,select{min-height:36px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);width:100%;font-size:15px}
+input[type=checkbox]{width:auto;min-height:0;accent-color:var(--acc)}
+label.f{display:block;font-size:13px;color:var(--mute);margin-bottom:10px}label.f>span{display:block;margin-bottom:3px}
+.mute{color:var(--mute)}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}th{font-weight:600;color:var(--mute);font-size:12.5px}td.n,th.n{text-align:right}
+tbody tr{cursor:pointer}tbody tr:hover{background:color-mix(in srgb,var(--sel) 7%,transparent)}tr.on{background:color-mix(in srgb,var(--sel) 14%,transparent)!important}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media(max-width:1250px){.g2{grid-template-columns:minmax(0,1fr)}}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sp{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:3px;gap:3px;background:var(--bg)}.seg button{border:0;background:transparent;padding:5px 12px;border-radius:6px;cursor:pointer;font-weight:600;color:var(--mute)}.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px #0003}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:99px;font-size:12.5px;font-weight:600}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;background:var(--bad)}.dot.on{background:var(--ok)}
+
+header{background:var(--ink);color:var(--bg);padding:12px 22px;display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;justify-content:space-between;flex:none}
+header h1{font-size:23px;font-weight:800;letter-spacing:-.01em}header h1 span{color:var(--acc)}
+header .src{font-size:13px;opacity:.85;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header .acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+header .btn{background:transparent;color:var(--bg);border-color:color-mix(in srgb,var(--bg) 35%,transparent)}header .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+header .sep{width:1px;align-self:stretch;background:color-mix(in srgb,var(--bg) 25%,transparent);margin:0 4px}
+header label.vivo{display:flex;gap:6px;align-items:center;font-weight:600;font-size:14px;padding:6px 10px;border-radius:8px;border:1px solid color-mix(in srgb,var(--bg) 35%,transparent);cursor:pointer}
+nav{background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:2px;padding:0 16px;overflow-x:auto;flex:none}
+nav a{flex:none;padding:11px 12px 9px;color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent;white-space:nowrap;cursor:pointer}nav a.on{color:var(--ink);border-color:var(--acc)}
+nav a b{font-weight:600;font-size:11px;margin-left:5px;padding:0 6px;border-radius:99px;background:color-mix(in srgb,var(--mute) 16%,transparent)}
+main{flex:1;overflow:auto;padding:16px 18px calc(var(--logh) + 16px)}
+.view{display:none}.view.on{display:block}
+#v-dibujar.on{display:flex;flex-direction:column;height:100%}
+.tool{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:10px}
+.tool label{display:flex;gap:6px;align-items:center;font-size:13.5px}.tool select{width:auto;min-width:110px}
+.plan{position:relative;flex:1;min-height:360px;padding:0;overflow:hidden}
+#cv{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.ptit{position:absolute;left:14px;top:10px;pointer-events:none}.ptit b{font-size:16px}.ptit div{font-size:12.5px}
+.pay{position:absolute;right:14px;top:12px;font-size:12.5px;color:var(--mute);pointer-events:none;text-align:right}
+.kpi{display:flex;gap:22px;flex-wrap:wrap;margin:10px 0 0;font-size:13px}.kpi b{font-size:18px;font-weight:800;display:block;line-height:1.1}
+.hint{font-size:12.5px;color:var(--mute);margin:6px 0 0}
+pre.rep{margin:0;white-space:pre-wrap;font:12.5px/1.45 ui-monospace,Consolas,monospace;max-height:calc(100vh - 260px);overflow:auto}
+.msg{padding:9px 13px;border-radius:8px;margin:0 0 12px;background:color-mix(in srgb,var(--warn) 12%,transparent);border:1px solid color-mix(in srgb,var(--warn) 35%,transparent)}.msg:empty{display:none}
+.msg.err{background:color-mix(in srgb,var(--bad) 10%,transparent);border-color:color-mix(in srgb,var(--bad) 35%,transparent)}
+.steps .btn{width:100%;text-align:left;margin-bottom:8px}
+ul.notas{margin:8px 0 0;padding-left:18px;font-size:13.5px;color:var(--mute)}ul.notas li{margin-bottom:6px}
+.params{font:13px/1.55 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto}
+
+/* registro */
+#log{position:fixed;left:0;right:var(--mw);bottom:0;height:var(--logh);background:var(--card);border-top:1px solid var(--line);z-index:20;display:flex;flex-direction:column}
+#log.abierto{--logh:200px;height:200px}
+#logbar{display:flex;gap:10px;align-items:center;padding:5px 14px;font-size:13px;cursor:pointer;flex:none;min-height:33px}
+#logbar .ult{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--mute);font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+#logtxt{flex:1;overflow:auto;margin:0;padding:4px 14px 8px;font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;color:var(--mute);display:none}#log.abierto #logtxt{display:block}
+.spin{width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:g .8s linear infinite;display:none}.spin.on{display:inline-block}@keyframes g{to{transform:rotate(1turn)}}
+
+/* panel 3D */
+#mdl{position:fixed;top:0;right:0;bottom:0;width:var(--mw);background:var(--card);border-left:1px solid var(--line);z-index:30;display:flex;flex-direction:column}
+.mgrip{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:ew-resize;z-index:2}.mgrip:hover{background:color-mix(in srgb,var(--sel) 30%,transparent)}
+.mhead,.mbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line)}
+.mbar label{display:flex;gap:6px;align-items:center;font-size:13px}.mbar select{width:auto;min-height:30px;font-size:13px}
+.mview{position:relative;flex:1}#m3d{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute)}#m3d canvas{display:block}
+.mtip{position:absolute;display:none;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12px;padding:3px 8px;border-radius:5px;white-space:nowrap}
+.mleg{padding:8px 12px;border-top:1px solid var(--line);font-size:12.5px;display:flex;flex-wrap:wrap;gap:4px 14px}.mleg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+
+/* diálogo */
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:18px 20px;max-width:460px;box-shadow:0 12px 40px #0006}
+dialog::backdrop{background:#0007}dialog p{margin:8px 0 16px}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Modelador<span>ETABS</span></h1>
+    <div class="src"><span class="chip" id="est"><i class="dot" id="estDot"></i><span id="estTxt">Sin conexión</span></span><span id="arch">modelo sin guardar</span><span id="resumen"></span></div></div>
+  <div class="acts">
+    <button class="btn" id="bNuevo">Nuevo</button>
+    <button class="btn" id="bAbrir">Abrir</button>
+    <button class="btn" id="bGuardar">Guardar</button>
+    <span class="sep"></span>
+    <button class="btn pri" id="bConectar">Conectar ETABS</button>
+    <button class="btn" id="bConstruir">Construir en ETABS</button>
+    <button class="btn" id="bAnalizar">Analizar E.030</button>
+    <label class="vivo" title="Cada cambio en la planta se crea o borra en ETABS al instante"><input type="checkbox" id="cVivo" checked> En vivo</label>
+  </div>
+</header>
+<nav id="nav">
+  <a data-v="dibujar" class="on">Dibujar</a>
+  <a data-v="geometria">Geometría</a>
+  <a data-v="materiales">Materiales</a>
+  <a data-v="secciones">Secciones</a>
+  <a data-v="sismo">Cargas / E.030</a>
+  <a data-v="etabs">ETABS y resultados</a>
+</nav>
+<main>
+<p class="msg" id="msg"></p>
+
+<section class="view on" id="v-dibujar">
+  <div class="tool">
+    <div class="seg" id="segModo"><button data-m="Columna" class="on">Columna</button><button data-m="Viga">Viga</button><button data-m="Losa">Losa</button><button data-m="Borrar">Borrar</button></div>
+    <label>Sección <select id="sSec"></select></label>
+    <label>Piso <select id="sPiso"></select></label>
+    <label><input type="checkbox" id="cTodos"> Todos los pisos</label>
+    <span class="sp"></span>
+    <button class="btn sm" id="fCol">Columnas en todas las intersecciones</button>
+    <button class="btn sm" id="fVig">Vigas en todos los ejes</button>
+    <button class="btn sm" id="fLos">Losas en todos los paños</button>
+    <button class="btn sm" id="fCopia">Copiar piso actual → todos</button>
+  </div>
+  <div class="card plan"><canvas id="cv"></canvas>
+    <div class="ptit"><b id="pTit">Planta</b><div id="pVivo"></div></div><div class="pay" id="pAyuda"></div></div>
+  <div class="kpi" id="kpi"></div>
+</section>
+
+<section class="view" id="v-geometria">
+  <div class="g2">
+    <div class="card">
+      <h2>Pisos y ejes</h2>
+      <p class="hint" style="margin:4px 0 14px">Escribe las medidas separadas por comas; <b>3*3</b> significa tres veces 3 m.</p>
+      <label class="f"><span>Alturas de entrepiso (m), del 1er piso hacia arriba</span><input id="gAlt" placeholder="3.5, 3*3"></label>
+      <label class="f"><span>Separación de ejes en X (m) · ejes A, B, C…</span><input id="gX" placeholder="5, 4.5, 5"></label>
+      <label class="f"><span>Separación de ejes en Y (m) · ejes 1, 2, 3…</span><input id="gY" placeholder="4.5, 4.5"></label>
+      <button class="btn pri" id="bGeo">Aplicar geometría</button>
+    </div>
+    <div class="card"><h2>Resumen</h2><table style="margin-top:10px"><tbody id="gRes"></tbody></table>
+      <p class="hint">Al cambiar pisos o ejes se quitan los elementos que quedan fuera. Si ya construiste en ETABS, vuelve a construir.</p></div>
+  </div>
+</section>
+
+<section class="view" id="v-materiales">
+  <div class="g2">
+    <div class="card"><h2>Concretos</h2>
+      <table style="margin-top:10px"><thead><tr><th>Nombre</th><th class="n">f'c (kg/cm²)</th><th class="n">E (kg/cm²)</th><th></th></tr></thead><tbody id="tConc"></tbody></table>
+      <div class="row" style="margin-top:12px"><label class="f" style="margin:0;width:140px"><span>f'c (kg/cm²)</span><input id="mFc" value="280" inputmode="decimal"></label><button class="btn" id="bConc" style="align-self:end">Agregar concreto</button></div>
+      <p class="hint">E = 15000·√f'c (E.060) · γ = 2.4 t/m³ · ν = 0.2</p></div>
+    <div class="card"><h2>Acero de refuerzo</h2>
+      <div class="row" style="margin-top:12px"><label class="f" style="margin:0;width:140px"><span>fy (kg/cm²)</span><input id="mFy" inputmode="decimal"></label><button class="btn" id="bFy" style="align-self:end">Aplicar</button></div>
+      <p class="hint">Es = 2 000 000 kg/cm²</p></div>
+  </div>
+</section>
+
+<section class="view" id="v-secciones">
+  <div class="g2">
+    <div class="card"><h2>Columnas y vigas</h2>
+      <table style="margin-top:10px"><thead><tr><th>Nombre</th><th>Tipo</th><th class="n">b (m)</th><th class="n">h (m)</th><th>Concreto</th><th class="n">Usos</th><th></th></tr></thead><tbody id="tFr"></tbody></table>
+      <div class="g4" style="margin-top:14px">
+        <label class="f"><span>Tipo</span><select id="fTipo"><option>Columna</option><option>Viga</option></select></label>
+        <label class="f"><span>b (m)</span><input id="fB" inputmode="decimal"></label>
+        <label class="f"><span>h (m)</span><input id="fH" inputmode="decimal"></label>
+        <label class="f"><span>Concreto</span><select id="fMat"></select></label></div>
+      <div class="row"><label class="f" style="margin:0;flex:1"><span>Nombre (vacío = automático, C40x40 / V25x50)</span><input id="fNom"></label><button class="btn pri" id="bFr" style="align-self:end">Agregar / actualizar</button></div>
+      <p class="hint">Toca una fila para editarla.</p></div>
+    <div class="card"><h2>Losas</h2>
+      <table style="margin-top:10px"><thead><tr><th>Nombre</th><th>Modelo</th><th class="n">e (m)</th><th class="n">CM kg/m²</th><th class="n">CV kg/m²</th><th class="n">Usos</th><th></th></tr></thead><tbody id="tLo"></tbody></table>
+      <div class="g3" style="margin-top:14px">
+        <label class="f"><span>Modelo</span><select id="lTipo"><option>Membrana</option><option>Shell delgado</option></select></label>
+        <label class="f"><span>Espesor e (m)</span><input id="lE" inputmode="decimal"></label>
+        <label class="f"><span>Concreto</span><select id="lMat"></select></label>
+        <label class="f"><span>CM (kg/m²)</span><input id="lCm" inputmode="decimal"></label>
+        <label class="f"><span>CV (kg/m²)</span><input id="lCv" inputmode="decimal"></label>
+        <label class="f"><span>Nombre (vacío = LOSA20…)</span><input id="lNom"></label></div>
+      <button class="btn pri" id="bLo">Agregar / actualizar</button>
+      <p class="hint">CM (acabados, tabiquería) y CV se asignan a cada paño como carga uniforme en los patrones CM y CV; en la azotea se usan las cargas de azotea.</p></div>
+  </div>
+</section>
+
+<section class="view" id="v-sismo">
+  <div class="g2">
+    <div class="card"><h2>Parámetros E.030-2018</h2>
+      <div class="g2" style="margin-top:12px;gap:0 12px">
+        <label class="f"><span>Zona sísmica</span><select data-s="zona"></select></label>
+        <label class="f"><span>Perfil de suelo</span><select data-s="suelo"></select></label>
+        <label class="f"><span>Categoría</span><select data-s="categoria"></select></label>
+        <label class="f"><span>Ia (irregularidad en altura)</span><input data-s="ia" inputmode="decimal"></label>
+        <label class="f"><span>Sistema en X</span><select data-s="sist_x"></select></label>
+        <label class="f"><span>Sistema en Y</span><select data-s="sist_y"></select></label>
+        <label class="f"><span>Ip (irregularidad en planta)</span><input data-s="ip" inputmode="decimal"></label>
+        <span></span>
+        <label class="f"><span>CM azotea (kg/m²)</span><input data-s="cm_techo" inputmode="decimal"></label>
+        <label class="f"><span>CV azotea (kg/m²)</span><input data-s="cv_techo" inputmode="decimal"></label>
+      </div>
+      <label class="row" style="font-size:14px"><input type="checkbox" data-s="irregular"> Estructura irregular (escala 90 %, derivas 0.85R)</label>
+      <label class="row" style="font-size:14px;margin-top:4px"><input type="checkbox" data-s="c_corto"> Espectro: C = 1 + 7.5T/TP para T &lt; 0.2TP</label>
+      <label class="row" style="font-size:14px;margin-top:4px"><input type="checkbox" id="cDetectar" checked> Detectar irregularidades al analizar (ajusta Ia, Ip y R)</label>
+      <div class="row" style="margin-top:14px"><button class="btn pri" id="bSismo">Aplicar cargas y sismo en ETABS</button></div>
+      <p class="hint">COMB1 1.4CM+1.7CV · COMB2-5 1.25(CM+CV)±SDX/SDY · COMB6-9 0.9CM±SDX/SDY · ENVOLVENTE · SERVICIO CM+CV. Masa: CM + 50 % CV (cat. A/B) o 25 % CV (cat. C) + 25 % CV de azotea.</p></div>
+    <div class="card"><h2>Resultado</h2>
+      <div class="params" id="sPar" style="margin-top:10px"></div>
+      <div style="position:relative;height:250px;margin-top:12px"><svg id="sEsp" width="100%" height="100%"></svg></div></div>
+  </div>
+</section>
+
+<section class="view" id="v-etabs">
+  <div class="g2">
+    <div class="card steps"><h2>ETABS</h2>
+      <p style="margin:8px 0 14px"><span class="chip" id="est2"><i class="dot" id="estDot2"></i><span id="estTxt2">Sin conexión</span></span></p>
+      <button class="btn" id="b1">1. Conectar con ETABS</button>
+      <button class="btn" id="b2">2. Construir / sincronizar todo</button>
+      <button class="btn" id="b3">3. Analizar · escalar sismo · derivas</button>
+      <ul class="notas">
+        <li>Conectar usa el ETABS que tengas abierto; si no hay, lo abre.</li>
+        <li>Construir crea un modelo <b>nuevo</b> en ETABS (se pierde lo que haya sin guardar ahí) con pisos, ejes, materiales, secciones, elementos, sismo estático SEX/SEY, espectros E.030, SDX/SDY, fuente de masa, COMB1–COMB9, ENVOLVENTE y SERVICIO.</li>
+        <li>Con <b>En vivo</b>, cada columna, viga o losa que pongas o borres se crea o borra en ETABS al instante. Las columnas del 1er piso quedan empotradas.</li>
+        <li>Analizar corre ETABS, toma los periodos, detecta irregularidades, ajusta Ia/Ip/R, escala el dinámico al 80 %/90 % y revisa las derivas (≤ 0.007). Guarda el .EDB en Documentos\ModeladorETABS.</li>
+        <li>Si ya analizaste, desbloquea el modelo en ETABS (candado) antes de seguir dibujando.</li>
+      </ul></div>
+    <div class="card"><div class="row"><h2>Verificación E.030</h2><span class="sp"></span><button class="btn sm" id="bCopiarRep" hidden>Copiar reporte</button></div>
+      <pre class="rep mute" id="rep" style="margin-top:10px">Todavía no se ha analizado. Construye el modelo y pulsa «Analizar E.030».</pre></div>
+  </div>
+</section>
+</main>
+
+<div id="log"><div id="logbar"><i class="spin" id="spin"></i><b>Registro</b><span class="ult" id="logUlt"></span><span class="mute" id="logTog">▲</span></div><pre id="logtxt"></pre></div>
+
+<aside id="mdl"><div class="mgrip" title="Arrastra para cambiar el ancho"></div>
+  <div class="mhead"><h3>Vista 3D</h3><span class="sp"></span><button class="btn sm" data-mv="3d">3D</button><button class="btn sm" data-mv="top">Planta</button><button class="btn sm" data-mv="x">Elev. X</button><button class="btn sm" data-mv="y">Elev. Y</button></div>
+  <div class="mbar"><label>Mostrar <select id="mPiso"><option value="">Todos los pisos</option><option value="act">Hasta el piso actual</option><option value="solo">Solo el piso actual</option></select></label>
+    <label><input type="checkbox" id="mEjes" checked> Ejes</label><label><input type="checkbox" id="mLos" checked> Losas</label></div>
+  <div class="mview"><div id="m3d">Cargando vista 3D…</div><div class="mtip" id="mTip"></div></div>
+  <div class="mleg" id="mLeg"></div>
+</aside>
+
+<dialog id="dlg"><h3 id="dTit"></h3><p id="dTxt"></p><div class="row" style="justify-content:flex-end"><button class="btn" id="dNo">Cancelar</button><button class="btn pri" id="dSi">Continuar</button></div></dialog>
+
+<script src="vendor/three-r128.min.js"></script>
+<script src="vendor/OrbitControls-r128.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,1 +1,2 @@
-comtypes
+comtypes>=1.4
+pywebview>=5.3
