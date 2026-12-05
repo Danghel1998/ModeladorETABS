@@ -1215,9 +1215,19 @@ class PuenteETABS:
         return rep
 
     # -- elementos ------------------------------------------------------------
+    def _editable(self):
+        """Tras un análisis ETABS bloquea el modelo: se desbloquea antes de editar."""
+        try:
+            if self.m.GetModelIsLocked():
+                self.m.SetModelIsLocked(False)
+                self.log("  Modelo desbloqueado para editar (habrá que volver a analizar)")
+        except Exception:
+            pass
+
     def _frame(self, tipo, key, coords, sec):
         k = (tipo, key)
         m = self.m
+        self._editable()
         if k in self.nombres:
             self._chk(m.FrameObj.SetSection(self.nombres[k], sec), "cambiar sección")
             return self.nombres[k]
@@ -1244,6 +1254,7 @@ class PuenteETABS:
     def poner_losa(self, mod, key, sec, d):
         k = ("L", key)
         m = self.m
+        self._editable()
         if k in self.nombres:
             self._chk(m.AreaObj.SetProperty(self.nombres[k], sec), "cambiar losa")
             nom = self.nombres[k]
@@ -1273,5 +1284,6 @@ class PuenteETABS:
         nom = self.nombres.pop((tipo, key), None)
         if not nom:
             return
+        self._editable()
         obj = self.m.AreaObj if tipo == "L" else self.m.FrameObj
         self._chk(obj.Delete(nom, 0), "borrar elemento")
