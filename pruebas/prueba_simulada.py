@@ -109,8 +109,9 @@ chk(any(x[1] == "Esquinas entrantes" for x in irregularidades_geometricas(m2)), 
 m3 = modelo(); del m3.columnas[(1, 1, 1)]
 chk(any("Discontinuidad" in x[1] for x in irregularidades_geometricas(m3)), "discontinuidad de columnas")
 # 4b. .EDB: ruta elegida y sobreescritura (no crea archivos nuevos en cada corrida)
+chk("File.Save" not in L, "construir no guarda (solo al analizar)")
 rutas = [a[0] for (n, a) in sap.log if n == "File.Save"]
-chk(rutas and all(r == b.ruta_fija for r in rutas), "guarda siempre en la ruta elegida")
+chk(rutas and all(r == b.ruta_fija for r in rutas), "analizar guarda en la ruta elegida")
 chk(os.path.isdir(os.path.dirname(b.ruta_fija)), "crea la carpeta elegida")
 sap2 = Sap(); sap2._o["Func"] = Func(); sap2._o["DatabaseTables"] = Tbl()
 b2 = PuenteETABS(log=lambda x: None, sap_model=sap2)

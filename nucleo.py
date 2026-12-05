@@ -559,10 +559,6 @@ class PuenteETABS:
         self.refrescar()
         self.log("Modelo construido: %d columnas, %d vigas, %d losas"
                  % (len(mod.columnas), len(mod.vigas), len(mod.losas)))
-        try:                      # deja el .EDB al día (sobreescribe el anterior)
-            self.guardar_si_hace_falta(CARPETA_DEFECTO)
-        except Exception as e:
-            self.log("  ⚠ No se pudo guardar el .EDB: %s" % e)
 
     @staticmethod
     def _uniforme(ords):

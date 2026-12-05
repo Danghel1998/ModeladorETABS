@@ -28,7 +28,7 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.4.4  (E.030 / E.060)")
+        self.title("Modelador ETABS en vivo  ·  v0.4.5  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
         self._poner_icono()
@@ -532,9 +532,9 @@ class App(tk.Tk):
         ttk.Label(f, justify="left", foreground="#374151", wraplength=300, text=(
             "• Conectar usa el ETABS que tengas abierto; si no hay, lo abre.\n\n"
             "• Construir arma el modelo en ETABS (se pierde lo que haya sin guardar ahí) "
-            "con pisos, ejes, materiales, secciones y todos los elementos, y lo guarda "
-            "en el .EDB de arriba, sobreescribiendo el anterior: así cambias la "
-            "geometría y reconstruyes sin llenar la carpeta de archivos.\n\n"
+            "con pisos, ejes, materiales, secciones y todos los elementos. Al Analizar "
+            "se guarda en el .EDB de arriba, sobreescribiendo el anterior: así cambias "
+            "la geometría y reconstruyes sin llenar la carpeta de archivos.\n\n"
             "• Después, con Modo en vivo, cada columna, viga o losa que pongas o borres "
             "aquí se crea o borra en ETABS al instante.\n\n"
             "• Las columnas del 1er piso quedan empotradas. Las losas llevan diafragma "
@@ -1282,8 +1282,7 @@ class App(tk.Tk):
                 return
         if preguntar and not messagebox.askyesno(
                 "Construir en ETABS",
-                "Se armará el modelo en ETABS con todo lo de esta interfaz y se guardará en:\n"
-                + self._ruta_edb_actual() + "\n(se sobreescribe si ya existe).\n"
+                "Se armará el modelo en ETABS con todo lo de esta interfaz.\n"
                 "Lo que tengas abierto en ETABS sin guardar se perderá.\n\n¿Continuar?"):
             return
         self.config(cursor="watch")
