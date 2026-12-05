@@ -28,7 +28,7 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.3.1  (E.030 / E.060)")
+        self.title("Modelador ETABS en vivo  ·  v0.3.2  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
         self._poner_icono()
