@@ -22,7 +22,7 @@ jobs:
       - name: Dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install "pyinstaller>=6.10" "pywebview>=5.3" "comtypes>=1.4"
+          pip install pyinstaller comtypes
 
       - name: Pruebas con ETABS simulado
         run: python pruebas/prueba_simulada.py
@@ -33,9 +33,7 @@ jobs:
           --name "Modelador ETABS"
           --icon recursos/icono.ico
           --add-data "recursos/icono.ico;recursos"
-          --add-data "ui;ui"
           --collect-submodules comtypes
-          --hidden-import nucleo --hidden-import servidor --hidden-import modelador_clasico
           modelador_etabs.py
 
       - name: Crear instalador (Inno Setup)
