@@ -27,7 +27,7 @@ jobs:
       - name: Compilar ModeladorETABS.exe
         run: >
           pyinstaller --noconfirm --onefile --windowed
-          --name ModeladorETABS
+          --name "Modelador ETABS"
           --icon recursos/icono.ico
           --add-data "recursos/icono.ico;recursos"
           --collect-submodules comtypes
@@ -47,7 +47,7 @@ jobs:
           name: ModeladorETABS-Windows
           path: |
             Output/ModeladorETABS-Setup.exe
-            dist/ModeladorETABS.exe
+            dist/Modelador ETABS.exe
 
       - name: Publicar en Releases
         uses: softprops/action-gh-release@v2
@@ -57,8 +57,8 @@ jobs:
           name: Modelador ETABS v${{ env.VERSION }}
           body: |
             **Instalador:** descarga `ModeladorETABS-Setup.exe` y ejecútalo.
-            **Portable:** `ModeladorETABS.exe` funciona sin instalar.
+            **Portable:** `Modelador.ETABS.exe` funciona sin instalar.
             Requiere Windows con ETABS 22 instalado.
           files: |
             Output/ModeladorETABS-Setup.exe
-            dist/ModeladorETABS.exe
+            dist/Modelador ETABS.exe

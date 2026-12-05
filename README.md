@@ -6,7 +6,7 @@ Programa de escritorio para Windows: defines pisos, ejes, materiales y secciones
 
 1. Entra a **Releases** (columna derecha de este repositorio).
 2. Descarga `ModeladorETABS-Setup.exe` y ejecútalo. Crea el acceso en el menú Inicio y, si quieres, en el escritorio.
-   - También está `ModeladorETABS.exe`, versión portable que no necesita instalarse.
+   - También está `Modelador.ETABS.exe`, versión portable que no necesita instalarse.
    - Windows puede mostrar "Windows protegió su PC" porque el programa no está firmado: **Más información → Ejecutar de todas formas**.
 
 Requisito: ETABS 22 instalado en la misma computadora.

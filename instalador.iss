@@ -20,7 +20,10 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 UninstallDisplayName=Modelador ETABS
 SetupIconFile=recursos\icono.ico
-UninstallDisplayIcon={app}\ModeladorETABS.exe
+UninstallDisplayIcon={app}\icono.ico
+ChangesAssociations=yes
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
@@ -28,13 +31,20 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
+[InstallDelete]
+Type: files; Name: "{app}\ModeladorETABS.exe"
+Type: files; Name: "{group}\Modelador ETABS.lnk"
+Type: files; Name: "{autodesktop}\Modelador ETABS.lnk"
+
 [Files]
-Source: "dist\ModeladorETABS.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\Modelador ETABS.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "recursos\icono.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Modelador ETABS"; Filename: "{app}\ModeladorETABS.exe"
+Name: "{group}\Modelador ETABS"; Filename: "{app}\Modelador ETABS.exe"; IconFilename: "{app}\icono.ico"; AppUserModelID: "Oliden.ModeladorETABS"
 Name: "{group}\Desinstalar Modelador ETABS"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Modelador ETABS"; Filename: "{app}\ModeladorETABS.exe"; Tasks: desktopicon
+Name: "{autodesktop}\Modelador ETABS"; Filename: "{app}\Modelador ETABS.exe"; IconFilename: "{app}\icono.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\ModeladorETABS.exe"; Description: "{cm:LaunchProgram,Modelador ETABS}"; Flags: nowait postinstall skipifsilent
+Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden nowait skipifdoesntexist
+Filename: "{app}\Modelador ETABS.exe"; Description: "{cm:LaunchProgram,Modelador ETABS}"; Flags: nowait postinstall skipifsilent
