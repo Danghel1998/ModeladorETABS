@@ -224,6 +224,67 @@ def restricciones_tabla10(mod, extrema, alguna):
     return ""
 
 
+# ---------------------------------------------- pesos y fuerzas estáticas E.030
+def pesos_por_piso(mod):
+    """Peso sísmico por piso (Art. 26) y centro de masa, desde el modelo dibujado.
+    Peso propio (γ = 2.4 t/m³) de losas, vigas y media columna arriba/abajo, más
+    CM y 50 %/25 % de CV (25 % de la CV de azotea)."""
+    p_e = parametros_e030(mod)
+    fcv = p_e["masa_cv"]
+    n = mod.n_pisos
+    out = {}
+    for p in range(1, n + 1):
+        techo = p == n and n > 1
+        items = []                                   # (peso t, x, y)
+        for (pp, i, j), sec in mod.losas.items():
+            if pp != p:
+                continue
+            d = mod.sec_losa.get(sec, {"e": 0.2, "cm": 100, "cv": 200})
+            X, Y, _ = mod.coords_losa((pp, i, j))
+            A = (X[1] - X[0]) * (Y[2] - Y[1])
+            cm = mod.sismo.get("cm_techo", d["cm"]) if techo else d["cm"]
+            cv = mod.sismo.get("cv_techo", d["cv"]) if techo else d["cv"]
+            w = A * (d["e"] * 2.4 + cm / 1000.0 + (0.25 if techo else fcv) * cv / 1000.0)
+            items.append((w, (X[0] + X[1]) / 2, (Y[1] + Y[2]) / 2))
+        for (pp, n1, n2), sec in mod.vigas.items():
+            if pp != p:
+                continue
+            d = mod.sec_frame.get(sec, {"b": 0.25, "h": 0.5})
+            (x1, y1), (x2, y2) = mod.xy(n1), mod.xy(n2)
+            L = math.hypot(x2 - x1, y2 - y1)
+            items.append((L * d["b"] * d["h"] * 2.4, (x1 + x2) / 2, (y1 + y2) / 2))
+        for (pp, i, j), sec in mod.columnas.items():
+            if pp in (p, p + 1):
+                d = mod.sec_frame.get(sec, {"b": 0.4, "h": 0.4})
+                x, y = mod.xy((i, j))
+                items.append((0.5 * mod.alturas[pp - 1] * d["b"] * d["h"] * 2.4, x, y))
+        W = sum(w for w, _, _ in items)
+        if W <= 0:
+            continue
+        xs = [x for _, x, _ in items]
+        ys = [y for _, _, y in items]
+        out[p] = {"W": W, "x": sum(w * x for w, x, _ in items) / W,
+                  "y": sum(w * y for w, _, y in items) / W,
+                  "Lx": max(xs) - min(xs) or 1.0, "Ly": max(ys) - min(ys) or 1.0,
+                  "z": mod.elev(p)}
+    return out
+
+
+def fuerzas_estaticas(mod, p_e, d):
+    """Fuerzas por piso (Art. 28.3): V = ZUCS/R·P, Fi = αi·V, αi = Pi·hi^k/Σ Pj·hj^k."""
+    pesos = pesos_por_piso(mod)
+    P = sum(v["W"] for v in pesos.values())
+    V = p_e[d]["coef"] * P
+    k = p_e[d]["k"]
+    suma = sum(v["W"] * v["z"] ** k for v in pesos.values()) or 1.0
+    fz = {}
+    for piso, v in pesos.items():
+        F = V * v["W"] * v["z"] ** k / suma
+        e = 0.05 * (v["Ly"] if d == "X" else v["Lx"])               # Art. 28.5
+        fz[piso] = {"F": F, "M": F * e, "x": v["x"], "y": v["y"], "z": v["z"]}
+    return {"P": P, "V": V, "pisos": fz}
+
+
 # ---------------------------------------------------------------------------
 class Modelo:
     def __init__(self):
@@ -434,21 +495,28 @@ class PuenteETABS:
         if not self._uniforme(xs) or not self._uniforme(ys):
             self._ajustar_grilla(xs, ys)
 
-        self.definir_materiales(mod)
-        for nom, d in mod.sec_frame.items():
-            self.definir_frame(nom, d, mod)
-        for nom, d in mod.sec_losa.items():
-            self.definir_losa(nom, d)
-        self._patrones_y_diafragma()
+        pasos = [("materiales", lambda: self.definir_materiales(mod))]
+        pasos += [("sección " + n, (lambda n=n, d=d: self.definir_frame(n, d, mod)))
+                  for n, d in mod.sec_frame.items()]
+        pasos += [("losa " + n, (lambda n=n, d=d: self.definir_losa(n, d)))
+                  for n, d in mod.sec_losa.items()]
+        pasos += [("diafragma", self._patrones_y_diafragma)]
         self.escala = {"X": 1.0, "Y": 1.0}
-        self.definir_cargas_y_sismo(mod)
-
-        for k, s in mod.columnas.items():
-            self.poner_columna(mod, k, s)
-        for k, s in mod.vigas.items():
-            self.poner_viga(mod, k, s)
-        for k, s in mod.losas.items():
-            self.poner_losa(mod, k, s, mod.sec_losa.get(s))
+        self.puntos_cm = {}
+        pasos += [("cargas y sismo E.030", lambda: self.definir_cargas_y_sismo(mod))]
+        pasos += [("columnas", lambda: [self.poner_columna(mod, k, s) for k, s in mod.columnas.items()]),
+                  ("vigas", lambda: [self.poner_viga(mod, k, s) for k, s in mod.vigas.items()]),
+                  ("losas", lambda: [self.poner_losa(mod, k, s, mod.sec_losa.get(s))
+                                     for k, s in mod.losas.items()])]
+        fallas = []
+        for nombre, fn in pasos:
+            try:
+                fn()
+            except Exception as e:
+                fallas.append(nombre)
+                self.log("  ✖ %s: %s" % (nombre, e))
+        if fallas:
+            self.log("  ⚠ Pasos con error: %s" % ", ".join(fallas))
         self.refrescar()
         self.log("Modelo construido: %d columnas, %d vigas, %d losas"
                  % (len(mod.columnas), len(mod.vigas), len(mod.losas)))
@@ -589,13 +657,10 @@ class PuenteETABS:
                     pass
 
         # 2) Sismo estático: coeficiente ZUCS/R y exponente k, excentricidad 5 %
-        self.actualizar_estatico(p)
+        self.actualizar_estatico(p, mod)
 
         # 3) Espectros E.030 por dirección (Sa/g)
-        for d in ("X", "Y"):
-            T, Sa = espectro_e030(mod, d)
-            self._chk(m.Func.FuncRS.SetUser("E030_" + d, len(T), T, Sa, 0.05),
-                      "función espectro E030_" + d)
+        self.definir_espectros(mod)
 
         # 4) Caso modal: 3 modos por piso (mínimo 12)
         nmod = max(12, 3 * mod.n_pisos)
@@ -659,14 +724,127 @@ class PuenteETABS:
                  "COMB1–COMB9, ENVOLVENTE, SERVICIO")
         return p
 
-    def actualizar_estatico(self, p):
-        for d, flag, nom in (("X", 2, "SEX"), ("Y", 5, "SEY")):
+    def actualizar_estatico(self, p, mod):
+        """Sismo estático E.030 como fuerzas en el centro de masa de cada piso
+        (la API de ETABS no expone el coeficiente de usuario)."""
+        m = self.m
+        if not hasattr(self, "puntos_cm"):
+            self.puntos_cm = {}
+        for d, nom in (("X", "SEX"), ("Y", "SEY")):
             try:
-                r = self.m.LoadPatterns.AutoSeismic.SetUserCoefficient(
-                    nom, flag, 0.05, False, 0.0, 0.0, p[d]["coef"], p[d]["k"])
-                self._chk(r, "sismo estático " + nom)
+                fe = fuerzas_estaticas(mod, p, d)
             except Exception as e:
-                self.log("  ⚠ %s: coeficiente estático no asignado (%s)" % (nom, e))
+                self.log("  ⚠ %s: no se calcularon fuerzas (%s)" % (nom, e))
+                continue
+            self.estatico = getattr(self, "estatico", {})
+            self.estatico[d] = fe
+            for piso, f in fe["pisos"].items():
+                try:
+                    pt = self._punto_cm(piso, f)
+                    val = [f["F"], 0, 0, 0, 0, -f["M"]] if d == "X" else [0, f["F"], 0, 0, 0, f["M"]]
+                    self._chk(m.PointObj.SetLoadForce(pt, nom, val, True, "Global"),
+                              "fuerza %s piso %d" % (nom, piso))
+                except Exception as e:
+                    self.log("  ⚠ %s piso %d: %s" % (nom, piso, e))
+        if getattr(self, "estatico", None):
+            fx = self.estatico.get("X")
+            if fx:
+                self.log("  Sismo estático: P = %.1f t · Vx = %.2f t · Vy = %.2f t" % (
+                    fx["P"], fx["V"], self.estatico.get("Y", fx)["V"]))
+
+    def _punto_cm(self, piso, f):
+        """Punto en el centro de masa del piso, unido al diafragma D1."""
+        m = self.m
+        clave = (piso, round(f["x"], 3), round(f["y"], 3), round(f["z"], 3))
+        viejo = self.puntos_cm.get(piso)
+        if viejo and viejo[0] == clave:
+            return viejo[1]
+        if viejo:                                    # el centro de masa cambió
+            try:
+                m.PointObj.DeleteLoadForce(viejo[1], "SEX")
+                m.PointObj.DeleteLoadForce(viejo[1], "SEY")
+            except Exception:
+                pass
+        r = m.PointObj.AddCartesian(f["x"], f["y"], f["z"], "", "CM%d" % piso, "Global")
+        nom = _nombre(r) or "CM%d" % piso
+        try:
+            m.PointObj.SetDiaphragm(nom, 3, "D1")
+        except Exception as e:
+            self.log("  ⚠ diafragma en CM%d: %s" % (piso, e))
+        try:                                         # estabilidad fuera del plano
+            m.PointObj.SetRestraint(nom, [False, False, True, True, True, False])
+        except Exception:
+            pass
+        self.puntos_cm[piso] = (clave, nom)
+        return nom
+
+    def definir_espectros(self, mod):
+        """Funciones E030_X / E030_Y. Primero la API; si no existe, por tabla editable."""
+        datos = {d: espectro_e030(mod, d) for d in ("X", "Y")}
+        pendientes = []
+        for d, (T, Sa) in datos.items():
+            try:
+                if _ret(self.m.Func.FuncRS.SetUser("E030_" + d, len(T), T, Sa, 0.05)) == 0:
+                    continue
+            except Exception:
+                pass
+            pendientes.append(d)
+        if not pendientes:
+            return
+        try:
+            filas = []
+            for d in pendientes:
+                T, Sa = datos[d]
+                for t, v in zip(T, Sa):
+                    filas.append({"name": "E030_" + d, "period": t, "value": v, "damp": 0.05})
+            self._editar_tabla("Functions - Response Spectrum - User Defined", filas,
+                               ("E030_%s" % d for d in pendientes))
+            self.log("  Espectros E030 definidos por tabla")
+        except Exception as e:
+            self.log("  ⚠ espectros E.030 no definidos: %s" % e)
+
+    def _editar_tabla(self, clave, filas, reemplazar=()):
+        """Agrega filas a una tabla editable de ETABS (por nombre de campo aproximado)."""
+        db = self.m.DatabaseTables
+        reemplazar = set(reemplazar)
+        r = db.GetAllFieldsInTable(clave, 0, 0, [], [], [], [], [])
+        ver, claves, nombres = r[0], list(r[2]), list(r[3])
+        if not claves:
+            raise ErrorETABS("la tabla '%s' no existe en esta versión" % clave)
+        # filas existentes (se conservan, salvo las que se reemplazan)
+        actuales, ncampos = [], claves
+        try:
+            g = db.GetTableForEditingArray(clave, "", 0, [], 0, [])
+            if _ret(g) == 0 and g[2]:
+                ncampos, n, dat = list(g[1]), int(g[2]), list(g[3])
+                nc = len(ncampos)
+                for i in range(n):
+                    fila = dict(zip(ncampos, dat[i * nc:(i + 1) * nc]))
+                    if str(fila.get(ncampos[0], "")) not in reemplazar:
+                        actuales.append(fila)
+        except Exception:
+            pass
+        campos = list(ncampos) if actuales else claves
+        etiqueta = {k: (k + " " + (nombres[i] if i < len(nombres) else "")).lower()
+                    for i, k in enumerate(claves)}
+
+        def valor(campo, fila):
+            et = etiqueta.get(campo, campo.lower())
+            for pal, v in fila.items():
+                if pal in et.replace(" ", ""):
+                    return "%g" % v if isinstance(v, float) else str(v)
+            return ""
+        datos = []
+        for f in actuales:
+            datos += [str(f.get(c, "")) for c in campos]
+        for f in filas:
+            datos += [valor(c, f) for c in campos]
+        n = len(actuales) + len(filas)
+        self._chk(db.SetTableForEditingArray(clave, ver, campos, n, datos), "tabla " + clave)
+        res = db.ApplyEditedTables(True, 0, 0, 0, 0, "")
+        if _ret(res) != 0 or (len(res) > 2 and res[0]):
+            log = next((x for x in res if isinstance(x, str) and x.strip()), "")
+            raise ErrorETABS("ETABS rechazó la tabla '%s': %s" % (clave, log[:300]))
 
     def _caso_espectral(self, nom, u, func, escala):
         rs = self.m.LoadCases.ResponseSpectrum
@@ -902,7 +1080,7 @@ class PuenteETABS:
         md = self._modal()
         p = parametros_e030(mod, md["X"], md["Y"])
         self._desbloquear()
-        self.actualizar_estatico(p)
+        self.actualizar_estatico(p, mod)
         self.log("Analizando%s (2/3) con periodos modales…" % etiqueta)
         self._correr()
         pct = 0.90 if mod.sismo.get("irregular") else 0.80             # Art. 29.4

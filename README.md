@@ -49,8 +49,8 @@ Con los Ia e Ip detectados recalcula R, redefine el sismo y vuelve a analizar (h
 | Elemento | Detalle |
 |---|---|
 | Patrones | Dead (peso propio), CM, CV, CVT (viva de azotea), SEX, SEY |
-| Sismo estático | Coeficiente ZUCS/R (con C/R ≥ 0.11), exponente k, excentricidad 5 % |
-| Espectros | `E030_X`, `E030_Y` con Sa/g = ZUCS/R |
+| Sismo estático | Fuerzas por piso en el centro de masa: V = ZUCS/R·P (C/R ≥ 0.11), Fi = Pi·hi^k/ΣPj·hj^k·V, momento por excentricidad 5 %. P se calcula del modelo (peso propio + CM + % de CV) |
+| Espectros | `E030_X`, `E030_Y` con Sa/g = ZUCS/R (vía API o tabla *Functions - Response Spectrum - User Defined*) |
 | Sismo dinámico | SDX, SDY: modal (3 modos por piso, mínimo 12), CQC, 5 % de amortiguamiento y excentricidad |
 | Masa | CM + 50 % CV (categoría A/B) o 25 % CV (C) + 25 % CV azotea |
 | COMB1 | 1.4CM + 1.7CV |
