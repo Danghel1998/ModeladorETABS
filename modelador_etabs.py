@@ -28,7 +28,7 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.3.5  (E.030 / E.060)")
+        self.title("Modelador ETABS en vivo  ·  v0.3.6  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
         self._poner_icono()
@@ -429,8 +429,9 @@ class App(tk.Tk):
             messagebox.showinfo("ETABS", "El modelo no tiene elementos todavía.")
             return
         self._leer_sismo()
-        carpeta = os.path.join(os.path.expanduser("~"), "Documents", "ModeladorETABS")
+        carpeta = os.path.join(os.path.expanduser("~"), "ModeladorETABS")
         self.config(cursor="watch")
+        self.log("Iniciando análisis E.030…")
         self.update()
         try:
             rep = self.etabs.analizar_e030(self.mod, carpeta, self.v_detectar.get())
