@@ -28,7 +28,7 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.3.4  (E.030 / E.060)")
+        self.title("Modelador ETABS en vivo  ·  v0.3.5  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
         self._poner_icono()
@@ -437,7 +437,10 @@ class App(tk.Tk):
             self._cargar_sismo_en_campos()          # Ia, Ip e irregular detectados
             self._ventana_reporte("\n".join(rep))
         except Exception as e:
+            import traceback
             self.log("  ✖ Error en el análisis: %s" % e)
+            for linea in traceback.format_exc().strip().splitlines()[-6:]:
+                self.log("     " + linea)
             messagebox.showerror("Análisis", "Error en el análisis:\n%s" % e)
         finally:
             self.config(cursor="")
@@ -867,10 +870,10 @@ class App(tk.Tk):
         W, H = max(self.cv.winfo_width(), 50), max(self.cv.winfo_height(), 50)
         m = self.mod
         dx, dy = max(m.ejes_x[-1], 1), max(m.ejes_y[-1], 1)
-        mg = 60
-        s = min((W - 2 * mg) / dx, (H - 2 * mg) / dy)
+        mg, arriba = 60, 40                      # espacio extra para el título
+        s = min((W - 2 * mg) / dx, (H - 2 * mg - arriba) / dy)
         ox = (W - s * dx) / 2
-        oy = (H + s * dy) / 2
+        oy = (H + arriba + s * dy) / 2
         return s, ox, oy
 
     def _w2c(self, x, y):
@@ -1185,7 +1188,10 @@ class App(tk.Tk):
             self.log("Construyendo modelo en ETABS…")
             self.etabs.construir(self.mod)
         except Exception as e:
+            import traceback
             self.log("  ✖ Error: %s" % e)
+            for linea in traceback.format_exc().strip().splitlines()[-6:]:
+                self.log("     " + linea)
             messagebox.showerror("ETABS", "Error al construir:\n%s" % e)
         finally:
             self.config(cursor="")
@@ -1213,6 +1219,7 @@ class App(tk.Tk):
             return
         self.ruta = r
         self.etabs.nombres.clear()
+        self.piso.set(self.mod.n_pisos)
         self._cargar_geometria_en_campos()
         self._refrescar_listas()
         self.redibujar()

@@ -479,20 +479,40 @@ class PuenteETABS:
         """Crea un modelo nuevo en ETABS con todo lo definido en la interfaz."""
         m = self.m
         self.nombres.clear()
-        self._chk(m.InitializeNewModel(UNIDADES_TON_M), "InitializeNewModel")
         alt, xs, ys = mod.alturas, mod.ejes_x, mod.ejes_y
         n = len(alt)
         h1 = alt[0]
         ht = alt[1] if n > 1 else alt[0]
         sx, sy = xs[1] - xs[0], ys[1] - ys[0]
-        self._chk(m.File.NewGridOnly(n, ht, h1, len(xs), len(ys), sx, sy), "NewGridOnly")
+
+        def paso(nombre, fn):
+            try:
+                r = fn()
+                ok = _ret(r) == 0
+                self.log("  %s %s" % ("✔" if ok else "⚠", nombre))
+                return ok
+            except Exception as e:
+                self.log("  ✖ %s: %s" % (nombre, e))
+                return False
+
+        grilla = False
+        for intento in range(2):
+            paso("Nuevo modelo (tonf, m)", lambda: m.InitializeNewModel(UNIDADES_TON_M))
+            if paso("Pisos y ejes (NewGridOnly)",
+                    lambda: m.File.NewGridOnly(n, ht, h1, len(xs), len(ys), sx, sy)):
+                grilla = True
+                break
+            paso("Modelo en blanco", lambda: m.File.NewBlank())
         try:
             m.SetPresentUnits(UNIDADES_TON_M)
         except Exception:
             pass
-        if any(abs(a - ht) > 1e-6 for a in alt[1:]):
+        if not grilla:
+            self.log("  ⚠ Se crearán los pisos por otra vía")
             self._ajustar_pisos(alt)
-        if not self._uniforme(xs) or not self._uniforme(ys):
+        elif any(abs(a - ht) > 1e-6 for a in alt[1:]):
+            self._ajustar_pisos(alt)
+        if grilla and (not self._uniforme(xs) or not self._uniforme(ys)):
             self._ajustar_grilla(xs, ys)
 
         pasos = [("materiales", lambda: self.definir_materiales(mod))]
