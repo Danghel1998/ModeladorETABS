@@ -24,6 +24,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install pyinstaller comtypes
 
+      - name: Pruebas con ETABS simulado
+        run: python pruebas/prueba_simulada.py
+
       - name: Compilar ModeladorETABS.exe
         run: >
           pyinstaller --noconfirm --onefile --windowed

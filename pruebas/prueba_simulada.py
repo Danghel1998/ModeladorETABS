@@ -1,0 +1,105 @@
+import sys; import os; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from nucleo import *
+class Obj:
+    def __init__(s, nombre, log): s.n=nombre; s.log=log; s.c=0
+    def __getattr__(s, a):
+        if a in ("AutoSeismic","FuncRS","ModalEigen","ModalRitz","ResponseSpectrum","Setup"):
+            return Obj(s.n+"."+a, s.log)
+        def f(*args):
+            s.log.append((s.n+"."+a, args))
+            if a=="AddByCoord":
+                s.c+=1
+                return [args[6] or "F%d"%s.c, 0] if s.n=="FrameObj" else [args[1],args[2],args[3],"A%d"%s.c,0]
+            if a=="GetPoints": return ["P1","P2",0]
+            if a=="GetTableForEditingArray": return [1,("Name","LineType","ID","Ordinate"),0,(),0]
+            if a=="ModalParticipatingMassRatios":
+                return [3,["Modal"]*3,["Mode"]*3,[1,2,3],[0.62,0.55,0.40],[0.85,0.0,0.05],[0.0,0.83,0.06],[0]*3,[0.85,0.85,0.92],[0.0,0.83,0.95],[0]*3,0,0,0,0,0,0,0]
+            if a=="BaseReact":
+                caso=CASO[0]
+                v={"SEX":(120,0),"SEY":(0,120),"SDX":(80,10),"SDY":(10,100)}[caso]
+                return [1,[caso],[""],[0],[v[0]],[v[1]],[300],[0],[0],[0],0,0,0,0]
+            if a=="StoryDrifts":
+                return [2,["Story1","Story2"],[CASO[0]]*2,["Max"]*2,[0,0],["X","Y"],[0.0011,0.0012],["","" ],[0,0],[0,0],[0,0],0]
+            if a=="SetCaseSelectedForOutput": CASO[0]=args[0]
+            if a=="GetModelFilename": return ""
+            return 0
+        return f
+CASO=["x"]
+class Sap:
+    def __init__(s): s.log=[]; s._o={}
+    def __getattr__(s,a):
+        if a[0].isupper() and a not in ("InitializeNewModel","SetPresentUnits","SetModelIsLocked","GetModelFilename"):
+            return s._o.setdefault(a, Obj(a, s.log))
+        def f(*args):
+            s.log.append((a,args)); return "" if a=="GetModelFilename" else 0
+        return f
+
+import tempfile
+
+class FuncRS:
+    def __getattr__(s, a): raise AttributeError(a)
+class Func: FuncRS = FuncRS()
+class Tbl:
+    def __init__(s): s.sets = []
+    def GetAllFieldsInTable(s, k, *a): return [1, 4, ("Name", "Period", "Value", "DampRatio"), ("Name", "Period", "Value", "Damping Ratio"), (), (), (), 0]
+    def GetTableForEditingArray(s, *a): return [1, (), 0, (), 0]
+    def SetTableForEditingArray(s, *a): s.sets.append(a); return 0
+    def ApplyEditedTables(s, *a): return [0, 0, 0, 0, "", 0]
+    def SetLoadCasesSelectedForDisplay(s, *a): return 0
+    def GetTableForDisplayArray(s, clave, *a):
+        if clave == "Story Stiffness":
+            f = ("Story", "OutputCase", "Stiff X", "Stiff Y")
+            rows = [("Story1", "SEX", 5000, 0), ("Story2", "SEX", 9000, 0), ("Story3", "SEX", 9500, 0)]
+        else:
+            return [[], 1, (), 0, (), 0]
+        return [[], 1, f, len(rows), [str(v) for r in rows for v in r], 0]
+
+def modelo():
+    m = Modelo()
+    m.columnas = {(p, i, j): "C40x40" for p in (1, 2, 3) for i in range(4) for j in range(3)}
+    m.vigas = {m.clave_viga(p, (i, j), (i + 1, j)): "V25x50" for p in (1, 2, 3) for i in range(3) for j in range(3)}
+    m.losas = {(p, i, j): "LOSA20" for p in (1, 2, 3) for i in range(3) for j in range(2)}
+    return m
+
+errores = []
+def chk(cond, msg):
+    print(("OK  " if cond else "FALLA ") + msg)
+    if not cond: errores.append(msg)
+
+# 1. parámetros E.030
+p = parametros_e030(Modelo())
+chk(abs(p["X"]["coef"] - 0.140625) < 1e-6, "ZUCS/R zona 4, S1, C, R=8")
+# 2. construir
+mod = modelo()
+sap = Sap(); sap._o["Func"] = Func(); t = Tbl(); sap._o["DatabaseTables"] = t
+log = []
+b = PuenteETABS(log=log.append, sap_model=sap)
+b.construir(mod)
+L = [c[0] for c in sap.log]
+chk("✖" not in "\n".join(log), "construir sin pasos fallidos")
+chk(L.count("FrameObj.AddByCoord") == 36 + 27, "columnas y vigas creadas")
+chk(L.count("AreaObj.AddByCoord") == 18, "losas creadas")
+chk(L.index("LoadPatterns.Add") < L.index("AreaObj.AddByCoord"), "patrones antes de losas")
+chk(len(t.sets) == 1 and t.sets[0][3] == 170, "espectros por tabla")
+chk(L.count("PointObj.SetLoadForce") == 6, "fuerzas estáticas por piso")
+chk(L.count("RespCombo.Add") == 11, "11 combinaciones")
+chk("PropMaterial.SetMassSource_1" in L, "fuente de masa")
+fe = fuerzas_estaticas(mod, parametros_e030(mod), "X")
+chk(abs(sum(v["F"] for v in fe["pisos"].values()) - fe["V"]) < 1e-6, "suma de fuerzas = V")
+# 3. analizar
+rep = b.analizar_e030(mod, tempfile.mkdtemp(), True)
+txt = "\n".join(rep)
+chk("IRREGULARIDADES" in txt and "DIRECCIÓN X" in txt, "reporte completo")
+chk("piso blando" in txt, "detecta piso blando")
+chk(mod.sismo["ia"] == 0.5, "Ia actualizado")
+# 4. geometría
+m2 = modelo(); del m2.losas[(2, 2, 1)]
+chk(any(x[1] == "Esquinas entrantes" for x in irregularidades_geometricas(m2)), "esquina entrante")
+m3 = modelo(); del m3.columnas[(1, 1, 1)]
+chk(any("Discontinuidad" in x[1] for x in irregularidades_geometricas(m3)), "discontinuidad de columnas")
+# 5. archivo
+f = os.path.join(tempfile.mkdtemp(), "m.json"); mod.guardar(f); m4 = Modelo(); m4.abrir(f)
+chk(m4.vigas == mod.vigas and m4.sismo == mod.sismo, "guardar/abrir proyecto")
+
+print("\n%d fallas" % len(errores))
+sys.exit(1 if errores else 0)
