@@ -347,6 +347,25 @@ class App(tk.Tk):
         self.v_detectar = tk.BooleanVar(value=True)
         ttk.Checkbutton(f, text="Detectar irregularidades al analizar (ajusta Ia, Ip y R)",
                         variable=self.v_detectar).pack(anchor="w")
+        # valores manuales
+        self.v_manual = tk.BooleanVar(value=bool(s.get("manual")))
+        ttk.Checkbutton(f, text="Valores manuales (estudio de suelos / criterio propio)",
+                        variable=self.v_manual, command=self._toggle_manual).pack(anchor="w", pady=(6, 0))
+        self.fr_manual = ttk.Frame(f)
+        self.fr_manual.pack(fill="x", padx=(18, 0))
+        self.e_man = {}
+        for idx, (k, txt) in enumerate((("Z_m", "Z"), ("U_m", "U"), ("S_m", "S"),
+                                        ("TP_m", "TP (s)"), ("TL_m", "TL (s)"),
+                                        ("R0x_m", "R0 en X"), ("R0y_m", "R0 en Y"))):
+            r, c = divmod(idx, 3)
+            ttk.Label(self.fr_manual, text=txt + ":").grid(row=r, column=2 * c, sticky="e", padx=(0, 2))
+            v = tk.StringVar(value="%g" % s[k])
+            e = ttk.Entry(self.fr_manual, textvariable=v, width=6)
+            e.grid(row=r, column=2 * c + 1, sticky="w", padx=(0, 8), pady=1)
+            e.bind("<FocusOut>", lambda ev: self._leer_sismo())
+            e.bind("<Return>", lambda ev: self._leer_sismo())
+            self.e_man[k] = (v, e)
+        self._toggle_manual(inicial=True)
         self.lbl_sis = ttk.Label(f, text="", font=("Consolas", 9), justify="left")
         self.lbl_sis.pack(anchor="w", pady=(6, 2))
         self.cv_esp = tk.Canvas(f, height=150, bg="white", highlightthickness=1,
@@ -362,6 +381,23 @@ class App(tk.Tk):
                   ).pack(anchor="w")
         self._leer_sismo()
 
+    def _toggle_manual(self, inicial=False):
+        activo = bool(self.v_manual.get())
+        if activo and not inicial:
+            # al activar, se parte de los valores de la norma ya elegidos
+            prev = self.mod.sismo.get("manual")
+            self.mod.sismo["manual"] = False
+            p = parametros_e030(self.mod)
+            self.mod.sismo["manual"] = prev
+            base = {"Z_m": p["Z"], "U_m": p["U"], "S_m": p["S"], "TP_m": p["TP"],
+                    "TL_m": p["TL"], "R0x_m": p["X"]["R0"], "R0y_m": p["Y"]["R0"]}
+            for k, (v, e) in self.e_man.items():
+                v.set("%g" % base[k])
+        for k, (v, e) in self.e_man.items():
+            e.config(state="normal" if activo else "disabled")
+        if not inicial:
+            self._leer_sismo()
+
     def _leer_sismo(self):
         s = self.mod.sismo
         try:
@@ -374,8 +410,18 @@ class App(tk.Tk):
             pass
         s["irregular"] = bool(self.v_irreg.get())
         s["c_corto"] = bool(self.v_corto.get())
+        if hasattr(self, "v_manual"):
+            s["manual"] = bool(self.v_manual.get())
+            for k, (v, e) in self.e_man.items():
+                try:
+                    val = float(v.get().replace(",", "."))
+                    if val > 0:
+                        s[k] = val
+                except ValueError:
+                    pass
         p = parametros_e030(self.mod)
-        t = ("Z=%.2f  U=%.2f  S=%.2f  TP=%.1f  TL=%.1f\n" % (p["Z"], p["U"], p["S"], p["TP"], p["TL"]))
+        t = ("Z=%.2f  U=%.2f  S=%.2f  TP=%.2f  TL=%.2f%s\n" % (
+            p["Z"], p["U"], p["S"], p["TP"], p["TL"], "  (manual)" if p.get("manual") else ""))
         for d in ("X", "Y"):
             q = p[d]
             t += ("%s: R=%-4g T≈%.3f s (hn/%d)  C=%.2f  k=%.2f\n   ZUCS/R = %.4f\n"
@@ -546,6 +592,10 @@ class App(tk.Tk):
             v.set(str(s[k]) if isinstance(s[k], str) or k == "zona" else "%g" % s[k])
         self.v_irreg.set(bool(s["irregular"]))
         self.v_corto.set(bool(s["c_corto"]))
+        self.v_manual.set(bool(s.get("manual")))
+        for k, (v, e) in self.e_man.items():
+            v.set("%g" % s[k])
+        self._toggle_manual(inicial=True)
         self._leer_sismo()
 
     def _cargar_geometria_en_campos(self):

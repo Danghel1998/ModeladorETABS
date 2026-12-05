@@ -25,7 +25,7 @@ Requisito: ETABS 22 instalado en la misma computadora (y WebView2, que ya viene 
    - Losa: clic dentro de un paño.
    - Borrar: clic sobre el elemento.
    - *Todos los pisos* aplica la acción a todos los niveles. Hay botones de relleno rápido y *Copiar piso actual → todos*.
-6. **Cargas/E.030**: zona, suelo, categoría, sistema estructural en X e Y, Ia, Ip, irregularidad y cargas de azotea. Se ven los parámetros y el espectro al instante.
+6. **Cargas/E.030**: zona, suelo, categoría, sistema estructural en X e Y, Ia, Ip, irregularidad y cargas de azotea. Se ven los parámetros y el espectro al instante. Con *Valores manuales* puedes escribir tus propios Z, U, S, TP, TL y R0 (por ejemplo, del estudio de suelos); C se sigue calculando con el periodo.
 7. **Analizar · escalar sismo · derivas** (pestaña ETABS): guarda el modelo en `Documentos\ModeladorETABS`, corre el análisis, toma los periodos modales, recalcula el sismo estático, escala el dinámico al 80 % (regular) o 90 % (irregular) del estático y revisa la deriva inelástica (0.75R regular, 0.85R irregular) contra 0.007.
 8. Guarda tu modelo en *Archivo → Guardar* (`.json`).
 

@@ -90,7 +90,10 @@ function render() {
     if (el.tagName === 'SELECT') { el.innerHTML = opc[k].map((o) => `<option ${String(s[k]) === o ? 'selected' : ''}>${esc(o)}</option>`).join(''); }
     else if (el.type === 'checkbox') el.checked = !!s[k]; else el.value = g(s[k]);
   }
-  const P = E.params; let t = `Z = ${fx(P.Z)}   U = ${fx(P.U)}   S = ${fx(P.S)}   TP = ${fx(P.TP, 1)} s   TL = ${fx(P.TL, 1)} s\nhn = ${fx(P.hn)} m   masa = CM + ${P.masa_cv * 100} % CV\n`;
+  // valores manuales: los campos solo se editan con la casilla activa
+  for (const el of $$('#sManual input')) el.disabled = !s.manual;
+  for (const k of ['zona', 'suelo']) { const el = $(`[data-s="${k}"]`); if (el) el.disabled = !!s.manual; }
+  const P = E.params; let t = `Z = ${fx(P.Z)}   U = ${fx(P.U)}   S = ${fx(P.S)}   TP = ${fx(P.TP)} s   TL = ${fx(P.TL)} s${P.manual ? '   (manual)' : ''}\nhn = ${fx(P.hn)} m   masa = CM + ${P.masa_cv * 100} % CV\n`;
   for (const d of ['X', 'Y']) { const q = P[d]; t += `\n${d}: ${q.sistema}   R0 = ${q.R0}   R = ${g(q.R)}\n   T ≈ ${fx(q.T, 3)} s (hn/${q.CT})   C = ${fx(q.C)}   k = ${fx(q.k)}\n   ZUCS/R = ${fx(q.coef, 4)}\n`; }
   $('#sPar').textContent = t; dibujarEspectro();
   modelo3D();

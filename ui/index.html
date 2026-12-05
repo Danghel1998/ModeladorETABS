@@ -195,6 +195,16 @@ dialog::backdrop{background:#0007}dialog p{margin:8px 0 16px}
       <label class="row" style="font-size:14px"><input type="checkbox" data-s="irregular"> Estructura irregular (escala 90 %, derivas 0.85R)</label>
       <label class="row" style="font-size:14px;margin-top:4px"><input type="checkbox" data-s="c_corto"> Espectro: C = 1 + 7.5T/TP para T &lt; 0.2TP</label>
       <label class="row" style="font-size:14px;margin-top:4px"><input type="checkbox" id="cDetectar" checked> Detectar irregularidades al analizar (ajusta Ia, Ip y R)</label>
+      <label class="row" style="font-size:14px;margin-top:10px"><input type="checkbox" data-s="manual"> Valores manuales (estudio de suelos / criterio propio)</label>
+      <div class="g2" id="sManual" style="margin-top:6px;gap:0 12px;grid-template-columns:repeat(4,1fr)">
+        <label class="f"><span>Z</span><input data-s="Z_m" inputmode="decimal"></label>
+        <label class="f"><span>U</span><input data-s="U_m" inputmode="decimal"></label>
+        <label class="f"><span>S</span><input data-s="S_m" inputmode="decimal"></label>
+        <label class="f"><span>TP (s)</span><input data-s="TP_m" inputmode="decimal"></label>
+        <label class="f"><span>TL (s)</span><input data-s="TL_m" inputmode="decimal"></label>
+        <label class="f"><span>R0 en X</span><input data-s="R0x_m" inputmode="decimal"></label>
+        <label class="f"><span>R0 en Y</span><input data-s="R0y_m" inputmode="decimal"></label>
+      </div>
       <div class="row" style="margin-top:14px"><button class="btn pri" id="bSismo">Aplicar cargas y sismo en ETABS</button></div>
       <p class="hint">COMB1 1.4CM+1.7CV · COMB2-5 1.25(CM+CV)±SDX/SDY · COMB6-9 0.9CM±SDX/SDY · ENVOLVENTE · SERVICIO CM+CV. Masa: CM + 50 % CV (cat. A/B) o 25 % CV (cat. C) + 25 % CV de azotea.</p></div>
     <div class="card"><h2>Resultado</h2>

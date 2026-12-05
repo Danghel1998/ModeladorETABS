@@ -69,6 +69,15 @@ def chk(cond, msg):
 # 1. parámetros E.030
 p = parametros_e030(Modelo())
 chk(abs(p["X"]["coef"] - 0.140625) < 1e-6, "ZUCS/R zona 4, S1, C, R=8")
+# 1b. valores manuales
+mm = Modelo(); mm.sismo.update({"manual": True, "Z_m": 0.45, "U_m": 1.0, "S_m": 1.10,
+                                "TP_m": 0.70, "TL_m": 2.2, "R0x_m": 7, "R0y_m": 6})
+pm = parametros_e030(mm)
+chk(pm["S"] == 1.10 and pm["TP"] == 0.70 and pm["X"]["R"] == 7 and pm["Y"]["R"] == 6, "valores manuales usados")
+chk(abs(pm["Y"]["coef"] - 0.45 * 1.0 * 1.10 * pm["Y"]["C"] / 6) < 1e-9, "ZUCS/R con valores manuales")
+T, Sa = espectro_e030(mm, "X")
+chk(abs(max(Sa) - 0.45 * 1.10 * 2.5 / 7) < 1e-6, "espectro con valores manuales")
+
 # 2. construir
 mod = modelo()
 sap = Sap(); sap._o["Func"] = Func(); t = Tbl(); sap._o["DatabaseTables"] = t

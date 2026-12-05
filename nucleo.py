@@ -38,6 +38,9 @@ SISMO_DEFECTO = {
     "sist_x": "Pórticos", "sist_y": "Pórticos",
     "ia": 1.0, "ip": 1.0, "irregular": False, "c_corto": True,
     "cm_techo": 100.0, "cv_techo": 100.0,
+    # valores manuales (estudio de suelos, criterio del proyectista)
+    "manual": False, "Z_m": 0.45, "U_m": 1.0, "S_m": 1.0, "TP_m": 0.4, "TL_m": 2.5,
+    "R0x_m": 8.0, "R0y_m": 8.0,
 }
 
 
@@ -55,15 +58,22 @@ def factor_C(T, TP, TL, corto=False):
 def parametros_e030(mod, Tx=None, Ty=None):
     """Parámetros sísmicos por dirección. Tx/Ty: periodos modales (si no, T = hn/CT)."""
     s = mod.sismo
-    Z = ZONAS[int(s["zona"])]
-    U = CATEGORIAS[s["categoria"]]
-    S = SUELO_S[int(s["zona"])][s["suelo"]]
-    TP, TL = SUELO_T[s["suelo"]]
+    manual = bool(s.get("manual"))
+    if manual:
+        Z, U, S = float(s["Z_m"]), float(s["U_m"]), float(s["S_m"])
+        TP, TL = float(s["TP_m"]), float(s["TL_m"])
+    else:
+        Z = ZONAS[int(s["zona"])]
+        U = CATEGORIAS[s["categoria"]]
+        S = SUELO_S[int(s["zona"])][s["suelo"]]
+        TP, TL = SUELO_T[s["suelo"]]
     hn = mod.elev(mod.n_pisos)
-    out = {"Z": Z, "U": U, "S": S, "TP": TP, "TL": TL, "hn": hn,
+    out = {"Z": Z, "U": U, "S": S, "TP": TP, "TL": TL, "hn": hn, "manual": manual,
            "masa_cv": 0.5 if s["categoria"][0] in "AB" else 0.25}
     for d, sist, T in (("X", s["sist_x"], Tx), ("Y", s["sist_y"], Ty)):
         R0, CT = SISTEMAS[sist]
+        if manual:
+            R0 = float(s["R0x_m"] if d == "X" else s["R0y_m"])
         R = R0 * float(s["ia"]) * float(s["ip"])
         estimado = T is None
         if estimado:
@@ -1166,8 +1176,9 @@ class PuenteETABS:
         p, md, filas, pct, fac = res["p"], res["md"], res["filas"], res["pct"], res["fac"]
 
         rep.append("")
-        rep.append("Z=%.2f  U=%.2f  S=%.2f  TP=%.2f s  TL=%.2f s  ·  %d modos"
-                   % (p["Z"], p["U"], p["S"], p["TP"], p["TL"], md["n"]))
+        rep.append("Z=%.2f  U=%.2f  S=%.2f  TP=%.2f s  TL=%.2f s  ·  %d modos%s"
+                   % (p["Z"], p["U"], p["S"], p["TP"], p["TL"], md["n"],
+                      "  (valores manuales)" if p.get("manual") else ""))
         rep.append("Masa participativa acumulada: X = %.1f %%   Y = %.1f %%%s" % (
             md["masaX"] * 100, md["masaY"] * 100,
             "" if min(md["masaX"], md["masaY"]) >= 0.9 else "   ⚠ < 90 %: aumenta modos"))

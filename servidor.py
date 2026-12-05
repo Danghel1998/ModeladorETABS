@@ -183,19 +183,33 @@ class Api:
         self.mod.sec_losa.pop(nom, None)
 
     # --------------------------------------------------------------- sismo
+    MANUALES = ("Z_m", "U_m", "S_m", "TP_m", "TL_m", "R0x_m", "R0y_m")
+
     def sismo(self, datos):
         s = self.mod.sismo
+        activar = bool(datos.get("manual")) and not s.get("manual")
         for k, v in datos.items():
-            if k not in s:
+            if k not in s or (activar and k in self.MANUALES):
                 continue
             if k == "zona":
                 s[k] = int(v)
-            elif k in ("ia", "ip", "cm_techo", "cv_techo"):
-                s[k] = float(str(v).replace(",", "."))
-            elif k in ("irregular", "c_corto"):
+            elif k in ("ia", "ip", "cm_techo", "cv_techo") + self.MANUALES:
+                try:
+                    val = float(str(v).replace(",", "."))
+                except ValueError:
+                    continue
+                if val > 0 or k in ("ia", "ip", "cm_techo", "cv_techo"):
+                    s[k] = val
+            elif k in ("irregular", "c_corto", "manual"):
                 s[k] = bool(v)
             else:
                 s[k] = str(v)
+        if activar:                 # se parte de los valores de la norma ya elegidos
+            s["manual"] = False
+            p = parametros_e030(self.mod)
+            s.update({"Z_m": p["Z"], "U_m": p["U"], "S_m": p["S"], "TP_m": p["TP"],
+                      "TL_m": p["TL"], "R0x_m": p["X"]["R0"], "R0y_m": p["Y"]["R0"]})
+            s["manual"] = True
 
     def aplicar_sismo(self):
         if not self.etabs.conectado:
