@@ -28,9 +28,10 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.3  (E.030 / E.060)")
+        self.title("Modelador ETABS en vivo  ·  v0.3.1  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
+        self._poner_icono()
 
         self.mod = Modelo()
         self.etabs = PuenteETABS(self.log)
@@ -55,6 +56,21 @@ class App(tk.Tk):
                  "2) Pestaña ETABS → Conectar y Construir.  3) Dibuja: se crea en vivo.")
 
     # ===================================================================== UI
+    def _poner_icono(self):
+        import sys
+        base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        ruta = os.path.join(base, "recursos", "icono.ico")
+        try:
+            if os.path.exists(ruta):
+                self.iconbitmap(default=ruta)
+        except tk.TclError:
+            pass
+        try:                                    # icono propio en la barra de tareas
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Oliden.ModeladorETABS")
+        except Exception:
+            pass
+
     def _estilos(self):
         st = ttk.Style(self)
         try:

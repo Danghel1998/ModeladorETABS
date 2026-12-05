@@ -19,6 +19,8 @@ WizardStyle=modern
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 UninstallDisplayName=Modelador ETABS
+SetupIconFile=recursos\icono.ico
+UninstallDisplayIcon={app}\ModeladorETABS.exe
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"

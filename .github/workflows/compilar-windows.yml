@@ -28,6 +28,8 @@ jobs:
         run: >
           pyinstaller --noconfirm --onefile --windowed
           --name ModeladorETABS
+          --icon recursos/icono.ico
+          --add-data "recursos/icono.ico;recursos"
           --collect-submodules comtypes
           modelador_etabs.py
 
