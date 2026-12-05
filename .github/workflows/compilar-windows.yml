@@ -36,8 +36,8 @@ jobs:
         run: |
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          $ver = "0.1.0"
-          if ("${{ github.ref_type }}" -eq "tag") { $ver = "${{ github.ref_name }}".TrimStart("v") }
+          $ver = (Get-Content VERSION -Raw).Trim()
+          "VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           & $iscc "/DAppVersion=$ver" instalador.iss
 
       - uses: actions/upload-artifact@v4
@@ -48,10 +48,11 @@ jobs:
             dist/ModeladorETABS.exe
 
       - name: Publicar en Releases
-        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          name: Modelador ETABS ${{ github.ref_name }}
+          tag_name: v${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: Modelador ETABS v${{ env.VERSION }}
           body: |
             **Instalador:** descarga `ModeladorETABS-Setup.exe` y ejecútalo.
             **Portable:** `ModeladorETABS.exe` funciona sin instalar.
