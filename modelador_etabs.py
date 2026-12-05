@@ -28,7 +28,7 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.4.2  (E.030 / E.060)")
+        self.title("Modelador ETABS en vivo  ·  v0.4.3  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
         self._poner_icono()
@@ -375,7 +375,7 @@ class App(tk.Tk):
         ttk.Button(f, text="Aplicar cargas y sismo en ETABS",
                    command=self.aplicar_sismo).pack(fill="x", pady=(6, 2))
         ttk.Label(f, foreground="#6b7280", justify="left", wraplength=310, text=(
-            "COMB1 1.4CM+1.7CV · COMB2-5 1.25(CM+CV)±SDX/SDY · COMB6-9 0.9CM±SDX/SDY · "
+            "1.4CM+1.7CV · 1.25(CM+CV)±SDX/SDY · 0.9CM±SDX/SDY · "
             "ENVOLVENTE · SERVICIO CM+CV.  CM = Dead (peso propio) + CM.  "
             "Masa: CM + 50 % CV (cat. A/B) ó 25 % CV (cat. C) + 25 % CV azotea.")
                   ).pack(anchor="w")
@@ -525,7 +525,7 @@ class App(tk.Tk):
             "• Las columnas del 1er piso quedan empotradas. Las losas llevan diafragma "
             "rígido D1 y cargas CM/CV (CVT en azotea).\n\n"
             "• Construir también crea: sismo estático SEX/SEY, espectros E.030, casos "
-            "SDX/SDY, fuente de masa, COMB1–COMB9 (E.060), ENVOLVENTE y SERVICIO.\n\n"
+            "SDX/SDY, fuente de masa, 9 combinaciones E.060 (con su fórmula como nombre), ENVOLVENTE y SERVICIO.\n\n"
             "• Analizar: corre ETABS, toma los periodos modales, recalcula el estático, "
             "detecta irregularidades (rigidez, masa, torsión, geometría, discontinuidades, "
             "esquinas, diafragma), ajusta Ia/Ip/R y reanaliza, escala el dinámico al "

@@ -668,7 +668,6 @@ class PuenteETABS:
             pass
 
     # -- cargas, sismo E.030 y combinaciones E.060 ----------------------------
-    COMBOS_SISMO = ("COMB2", "COMB3", "COMB4", "COMB5", "COMB6", "COMB7", "COMB8", "COMB9")
 
     def definir_cargas_y_sismo(self, mod, Tx=None, Ty=None):
         """Patrones, sismo estático y dinámico (E.030), masa y combinaciones (E.060)."""
@@ -739,27 +738,26 @@ class PuenteETABS:
         CM = [("Dead", 1.0), ("CM", 1.0)]
         CV = [("CV", 1.0), ("CVT", 1.0)]
         f = lambda lst, k: [(c, k * v) for c, v in lst]
-        combos = [("COMB1", f(CM, 1.4) + f(CV, 1.7))]
-        n = 2
+        combos = [("1.4CM+1.7CV", f(CM, 1.4) + f(CV, 1.7))]
         for sx in ("SDX", "SDY"):
             for sg in (1.0, -1.0):
-                combos.append(("COMB%d" % n, f(CM, 1.25) + f(CV, 1.25) + [(sx, sg)]))
-                n += 1
+                combos.append(("1.25(CM+CV)%s%s" % ("+" if sg > 0 else "-", sx),
+                               f(CM, 1.25) + f(CV, 1.25) + [(sx, sg)]))
         for sx in ("SDX", "SDY"):
             for sg in (1.0, -1.0):
-                combos.append(("COMB%d" % n, f(CM, 0.9) + [(sx, sg)]))
-                n += 1
+                combos.append(("0.9CM%s%s" % ("+" if sg > 0 else "-", sx),
+                               f(CM, 0.9) + [(sx, sg)]))
         for nom, items in combos:
             self._combo(nom, 0, items)
         self._combo("ENVOLVENTE", 1, [(c, 1.0) for c, _ in combos], tipo_caso=1)
-        self._combo("SERVICIO", 0, CM + CV)
+        self._combo("SERVICIO CM+CV", 0, CM + CV)
         for nom, _ in combos + [("ENVOLVENTE", None)]:
             try:
                 m.DesignConcrete.SetComboStrength(nom, True)
             except Exception:
                 pass
         self.log("  Cargas: CM, CV, CVT (azotea), SEX, SEY, SDX, SDY · "
-                 "COMB1–COMB9, ENVOLVENTE, SERVICIO")
+                 "9 combinaciones E.060 (1.4CM+1.7CV, 1.25(CM+CV)±S, 0.9CM±S), ENVOLVENTE, SERVICIO CM+CV")
         return p
 
     def actualizar_estatico(self, p, mod):

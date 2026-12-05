@@ -53,11 +53,11 @@ Con los Ia e Ip detectados recalcula R, redefine el sismo y vuelve a analizar (h
 | Espectros | `E030_X`, `E030_Y` con Sa/g = ZUCS/R (vía API o tabla *Functions - Response Spectrum - User Defined*) |
 | Sismo dinámico | SDX, SDY: modal (3 modos por piso, mínimo 12), CQC, 5 % de amortiguamiento y excentricidad |
 | Masa | CM + 50 % CV (categoría A/B) o 25 % CV (C) + 25 % CV azotea |
-| COMB1 | 1.4CM + 1.7CV |
-| COMB2–COMB5 | 1.25(CM + CV) ± SDX / SDY |
-| COMB6–COMB9 | 0.9CM ± SDX / SDY |
-| ENVOLVENTE | Envolvente de COMB1–COMB9 (marcada para diseño de concreto) |
-| SERVICIO | CM + CV (para cimentaciones) |
+| 1.4CM+1.7CV | 1.4CM + 1.7CV |
+| 1.25(CM+CV)+SDX, −SDX, +SDY, −SDY | 1.25(CM + CV) ± SDX / SDY |
+| 0.9CM+SDX, −SDX, +SDY, −SDY | 0.9CM ± SDX / SDY |
+| ENVOLVENTE | Envolvente de las 9 combinaciones (marcada para diseño de concreto) |
+| SERVICIO CM+CV | CM + CV (para cimentaciones) |
 
 En las combinaciones, CM = Dead + CM y CV = CV + CVT.
 
