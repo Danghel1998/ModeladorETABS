@@ -1,0 +1,61 @@
+name: Compilar instalador Windows
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller comtypes
+
+      - name: Compilar ModeladorETABS.exe
+        run: >
+          pyinstaller --noconfirm --onefile --windowed
+          --name ModeladorETABS
+          --collect-submodules comtypes
+          modelador_etabs.py
+
+      - name: Crear instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $ver = "0.1.0"
+          if ("${{ github.ref_type }}" -eq "tag") { $ver = "${{ github.ref_name }}".TrimStart("v") }
+          & $iscc "/DAppVersion=$ver" instalador.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ModeladorETABS-Windows
+          path: |
+            Output/ModeladorETABS-Setup.exe
+            dist/ModeladorETABS.exe
+
+      - name: Publicar en Releases
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Modelador ETABS ${{ github.ref_name }}
+          body: |
+            **Instalador:** descarga `ModeladorETABS-Setup.exe` y ejecútalo.
+            **Portable:** `ModeladorETABS.exe` funciona sin instalar.
+            Requiere Windows con ETABS 22 instalado.
+          files: |
+            Output/ModeladorETABS-Setup.exe
+            dist/ModeladorETABS.exe
