@@ -29,7 +29,7 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.4.8  (E.030 / E.060)")
+        self.title("Modelador ETABS en vivo  ·  v0.4.9  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
         self._poner_icono()
@@ -1223,7 +1223,8 @@ class App(tk.Tk):
                 kw = {"stipple": o[4]} if o[4] else {}
                 c.create_polygon(o[1], fill=o[2], outline=o[3], **kw)
             else:
-                c.create_line(o[1], o[2], o[3], o[4], fill=o[5], dash=o[6])
+                kw = {"dash": o[6]} if o[6] else {}
+                c.create_line(o[1], o[2], o[3], o[4], fill=o[5], **kw)
         # ejes de referencia
         o = pr(0, 0, 0)
         for (dx, dy, dz), col, t in (((1.5, 0, 0), "#ef4444", "X"), ((0, 1.5, 0), "#22c55e", "Y"),

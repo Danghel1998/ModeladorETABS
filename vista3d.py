@@ -7,14 +7,15 @@ Así también se puede probar fuera de Windows.
 import math
 
 # color base por tipo de elemento
-BASE = {"C": (96, 140, 214), "V": (222, 160, 60), "L": (172, 182, 196)}
+BASE = {"C": (126, 156, 204), "V": (214, 176, 108), "L": (196, 203, 214)}
 FONDO_SUELO = (23, 28, 36)
 SOMBRA_SUELO = (11, 14, 19)
 # dirección HACIA la luz (mundo: X derecha, Y profundo, Z arriba)
 _L = (-0.45, -0.55, 0.70)
 _n = math.sqrt(sum(c * c for c in _L))
 LUZ = tuple(c / _n for c in _L)
-AMBIENTE, DIFUSA = 0.42, 0.78
+AMBIENTE, DIFUSA = 0.74, 0.30
+CONTORNO = 0.52     # el trazo de las aristas = color de la cara × esto
 
 
 def _hex(rgb):
@@ -37,11 +38,16 @@ def _caja(cx, cy, cz, u, v, w, lu, lv, lw):
         nor = (u, v, w)[eje]
         for s in (1, -1):
             pts = []
+            # normal de la cara vecina de cada arista (arista k = pts[k]→pts[k+1])
+            vec = []
+            for (ea, sg_) in ((b, -1), (a, 1), (b, 1), (a, -1)):
+                nv = (u, v, w)[ea]
+                vec.append(tuple(sg_ * c for c in nv))
             for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
                 s3 = [0, 0, 0]
                 s3[eje], s3[a], s3[b] = s, sa, sb
                 pts.append(p(*s3))
-            caras.append((tuple(s * c for c in nor), pts))
+            caras.append((tuple(s * c for c in nor), pts, vec))
     return caras
 
 
@@ -97,11 +103,11 @@ def escena(m, yaw, pitch, zoom, W, H, piso_activo=None, losas_transparentes=Fals
     # ---- cuerpos
     caras = []   # (profundidad, relleno, contorno, stipple, puntos)
 
-    def agregar(cajas, tipo, resaltado, sesgo=0.0, stipple="", techo="normal", sin_extremos=None, ocultas=()):
+    def agregar(cajas, tipo, resaltado, sesgo=0.0, stipple="", techo="normal", sin_extremos=None, ocultas=(), internos=()):
         base = BASE[tipo]
         if resaltado:
             base = _mezcla(base, 0.22)
-        for nor, pts in cajas:
+        for nor, pts, vec in cajas:
             if sum(a * b for a, b in zip(nor, g)) >= -1e-9:     # cara de espaldas
                 continue
             sb = sesgo
@@ -119,8 +125,15 @@ def escena(m, yaw, pitch, zoom, W, H, piso_activo=None, losas_transparentes=Fals
             pp = [pr(*q) for q in pts]
             prof = sum(q[2] for q in pp) / 4 + sb
             hexc = _hex(col)
-            caras.append((prof, hexc, hexc if not stipple else _hex(_mezcla(col, 0.4, (0, 0, 0))),
-                          stipple, [v for q in pp for v in q[:2]]))
+            trazo = _hex(tuple(c * CONTORNO for c in col))
+            aristas = []
+            for k in range(4):
+                if any(sum(x * y for x, y in zip(vec[k], o)) > 0.9 for o in internos):
+                    continue                                    # arista interna de un trozo
+                q1, q2 = pp[k], pp[(k + 1) % 4]
+                aristas.append((q1[0], q1[1], q2[0], q2[1]))
+            caras.append((prof, hexc, hexc, stipple, [v for q in pp for v in q[:2]],
+                          trazo, aristas))
 
     ux, uy, uz = (1, 0, 0), (0, 1, 0), (0, 0, 1)
 
@@ -137,13 +150,16 @@ def escena(m, yaw, pitch, zoom, W, H, piso_activo=None, losas_transparentes=Fals
         xa, xb = m.ejes_x[i], m.ejes_x[i + 1]
         ya, yb = m.ejes_y[j], m.ejes_y[j + 1]
         z = m.elev(p)
-        nx, dx = _trozos(xb - xa, 1e9 if losas_transparentes else 3.0)
-        ny, dy = _trozos(yb - ya, 1e9 if losas_transparentes else 3.0)
+        nx, dx = _trozos(xb - xa, 1e9)
+        ny, dy = _trozos(yb - ya, 1e9)
         for a in range(nx):
             for b in range(ny):
+                inte = ([(-1, 0, 0)] if a > 0 else []) + ([(1, 0, 0)] if a < nx - 1 else []) + \
+                       ([(0, -1, 0)] if b > 0 else []) + ([(0, 1, 0)] if b < ny - 1 else [])
                 agregar(_caja(xa + dx * (a + .5), ya + dy * (b + .5), z - e / 2,
                               ux, uy, uz, dx, dy, e),
-                        "L", p == piso_activo, stipple="gray50" if losas_transparentes else "")
+                        "L", p == piso_activo, stipple="gray50" if losas_transparentes else "",
+                        internos=inte)
     for k, sec in m.vigas.items():
         p, n1, n2 = k
         d = m.sec_frame.get(sec, {"b": 0.25, "h": 0.5})
@@ -169,7 +185,8 @@ def escena(m, yaw, pitch, zoom, W, H, piso_activo=None, losas_transparentes=Fals
                         ocultas.append((sg * v[0], sg * v[1], 0))
             agregar(_caja(mx, my, z - e - alto / 2, u, v, uz, dl, d["b"], alto),
                     "V", p == piso_activo, techo="omitir" if e > 0 else "normal",
-                    sin_extremos=u, ocultas=ocultas)
+                    sin_extremos=u, ocultas=ocultas,
+                    internos=([tuple(-c for c in u)] if a > 0 else []) + ([u] if a < n - 1 else []))
     for k, sec in m.columnas.items():
         p, i, j = k
         d = m.sec_frame.get(sec, {"b": 0.4, "h": 0.4})
@@ -179,9 +196,12 @@ def escena(m, yaw, pitch, zoom, W, H, piso_activo=None, losas_transparentes=Fals
         for a in range(n):
             agregar(_caja(x, y, z0 + dz * (a + .5), ux, uy, uz, d["b"], d["h"], dz),
                     "C", p == piso_activo,
-                    techo=("omitir" if (a < n - 1 or (p + 1, i, j) in m.columnas) else "encima"))
+                    techo=("omitir" if (a < n - 1 or (p + 1, i, j) in m.columnas) else "encima"),
+                    internos=([(0, 0, -1)] if a > 0 else []) + ([(0, 0, 1)] if a < n - 1 else []))
 
     caras.sort(key=lambda q: -q[0])          # lo más lejano primero
-    for _, relleno, contorno, stip, pts in caras:
+    for _, relleno, contorno, stip, pts, trazo, aristas in caras:
         ops.append(("poly", pts, relleno, contorno, stip))
+        for x1_, y1_, x2_, y2_ in aristas:
+            ops.append(("line", x1_, y1_, x2_, y2_, trazo, None))
     return ops, pr
