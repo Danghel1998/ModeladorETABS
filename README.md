@@ -94,4 +94,4 @@ ETABS recibe solo las diferencias. El historial se reinicia al abrir, crear nuev
 
 ## Vista 3D con volúmenes
 
-El 3D dibuja columnas y vigas con su sección real (b × h), las losas con su espesor, sombreado suave según una luz fija, aristas finas (estilo extruido de ETABS) y la sombra de los pisos sobre el terreno. El piso activo se ve un poco más claro. La casilla «Losas transparentes» deja ver las vigas a través de las losas (y marca cada paño).
+El 3D dibuja columnas y vigas con su sección real (b × h), las losas con su espesor, sombreado suave según una luz fija, aristas finas (estilo extruido de ETABS) y la sombra de los pisos sobre el terreno. El piso activo se ve un poco más claro. Por defecto el 3D usa el estilo **Transparente** (cuerpos casi transparentes con aristas marcadas y burbujas de ejes, como la vista 3D de EstructuraPro); el piso activo se ve más marcado. El selector permite pasar a **Sólido**, y la casilla «Losas» las muestra u oculta.

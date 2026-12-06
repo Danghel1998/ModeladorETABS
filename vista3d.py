@@ -205,3 +205,126 @@ def escena(m, yaw, pitch, zoom, W, H, piso_activo=None, losas_transparentes=Fals
         for x1_, y1_, x2_, y2_ in aristas:
             ops.append(("line", x1_, y1_, x2_, y2_, trazo, None))
     return ops, pr
+
+
+# ======================================================================
+# Estilo transparente (como la vista 3D de EstructuraPro): cuerpos casi
+# transparentes con aristas que se notan. Necesita Pillow; sin él la
+# interfaz usa `escena()` (sólido).
+# ======================================================================
+try:
+    from PIL import Image, ImageDraw
+    HAY_PIL = True
+except Exception:          # pragma: no cover
+    HAY_PIL = False
+
+ARISTA = {"C": (86, 148, 255), "V": (255, 170, 48), "L": (150, 170, 200)}
+BASE_T = {"C": (96, 150, 255), "V": (255, 176, 64), "L": (170, 185, 210)}
+ALFA = {"C": 0.30, "V": 0.30, "L": 0.10}
+
+
+def imagen_transparente(m, yaw, pitch, zoom, W, H, piso_activo=None, ver_losas=True,
+                        fondo=(31, 36, 44), ss=2):
+    """Devuelve (imagen RGB de W×H, función de proyección a pantalla)."""
+    cx0, cy0, cz0 = m.ejes_x[-1] / 2, m.ejes_y[-1] / 2, m.elev(m.n_pisos) / 2
+    cy_, sy_ = math.cos(yaw), math.sin(yaw)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    diag = math.sqrt(m.ejes_x[-1] ** 2 + m.ejes_y[-1] ** 2 + m.elev(m.n_pisos) ** 2) or 1
+    esc = 0.85 * min(W, H) / diag * zoom
+
+    def prof3(x, y, z):
+        x, y, z = x - cx0, y - cy0, z - cz0
+        X1 = x * cy_ - y * sy_
+        Y1 = x * sy_ + y * cy_
+        return W / 2 + esc * X1, H / 2 - esc * (z * cp + Y1 * sp), Y1 * cp - z * sp
+
+    im = Image.new("RGB", (W * ss, H * ss), fondo)
+    d = ImageDraw.Draw(im, "RGBA")
+
+    def S(q):
+        return (q[0] * ss, q[1] * ss)
+
+    for x in m.ejes_x:
+        a, b = prof3(x, m.ejes_y[0] - 1.5, 0), prof3(x, m.ejes_y[-1] + 1.5, 0)
+        d.line([S(a), S(b)], fill=(150, 160, 175, 90), width=ss)
+    for y in m.ejes_y:
+        a, b = prof3(m.ejes_x[0] - 1.5, y, 0), prof3(m.ejes_x[-1] + 1.5, y, 0)
+        d.line([S(a), S(b)], fill=(150, 160, 175, 90), width=ss)
+
+    cuerpos = []   # (profundidad, caras[(prof, pts, sombra)], aristas, tipo, activo)
+
+    def cuerpo(cx, cy, cz, u, v, w, lu, lv, lw, tipo, activo):
+        caras_, prs = [], []
+        for nor, pts, _vec in _caja(cx, cy, cz, u, v, w, lu, lv, lw):
+            pp = [prof3(*q) for q in pts]
+            luz = max(0.0, sum(a * b for a, b in zip(nor, LUZ)))
+            caras_.append((sum(q[2] for q in pp) / 4, [S(q) for q in pp], 0.80 + 0.35 * luz))
+            prs += [q[2] for q in pp]
+        pos = {}
+        for sa in (-1, 1):
+            for sb in (-1, 1):
+                for sc in (-1, 1):
+                    pos[(sa, sb, sc)] = prof3(
+                        cx + u[0] * sa * lu / 2 + v[0] * sb * lv / 2 + w[0] * sc * lw / 2,
+                        cy + u[1] * sa * lu / 2 + v[1] * sb * lv / 2 + w[1] * sc * lw / 2,
+                        cz + u[2] * sa * lu / 2 + v[2] * sb * lv / 2 + w[2] * sc * lw / 2)
+        aristas = []
+        for k in pos:
+            for eje in range(3):
+                if k[eje] == -1:
+                    k2 = list(k)
+                    k2[eje] = 1
+                    aristas.append((pos[k], pos[tuple(k2)]))
+        cuerpos.append((sum(prs) / len(prs), caras_, aristas, tipo, activo))
+
+    ux, uy, uz = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+    if ver_losas:
+        for (p, i, j), sec in m.losas.items():
+            e = m.sec_losa.get(sec, {}).get("e", 0.20)
+            xa, xb = m.ejes_x[i], m.ejes_x[i + 1]
+            ya, yb = m.ejes_y[j], m.ejes_y[j + 1]
+            cuerpo((xa + xb) / 2, (ya + yb) / 2, m.elev(p) - e / 2, ux, uy, uz,
+                   xb - xa, yb - ya, e, "L", p == piso_activo)
+    for (p, n1, n2), sec in m.vigas.items():
+        dd = m.sec_frame.get(sec, {"b": 0.25, "h": 0.5})
+        (x1, y1), (x2, y2) = m.xy(n1), m.xy(n2)
+        L = math.hypot(x2 - x1, y2 - y1)
+        if L < 1e-6:
+            continue
+        u = ((x2 - x1) / L, (y2 - y1) / L, 0)
+        v = (-u[1], u[0], 0)
+        cuerpo((x1 + x2) / 2, (y1 + y2) / 2, m.elev(p) - dd["h"] / 2, u, v, uz, L, dd["b"],
+               dd["h"], "V", p == piso_activo)
+    for (p, i, j), sec in m.columnas.items():
+        dd = m.sec_frame.get(sec, {"b": 0.4, "h": 0.4})
+        x, y = m.xy((i, j))
+        z0, z1 = m.elev(p - 1), m.elev(p)
+        cuerpo(x, y, (z0 + z1) / 2, ux, uy, uz, dd["b"], dd["h"], z1 - z0, "C", p == piso_activo)
+
+    pmin = min((c[0] for c in cuerpos), default=0.0)
+    pmax = max((c[0] for c in cuerpos), default=1.0)
+    rango = (pmax - pmin) or 1.0
+    todas = []
+    for _prof, caras_, _ar, tipo, activo in cuerpos:
+        for cp_, pts, sombra in caras_:
+            todas.append((cp_, pts, sombra, tipo, activo))
+    todas.sort(key=lambda q: -q[0])
+    for _, pts, sombra, tipo, activo in todas:
+        col = tuple(min(255, int(c * sombra)) for c in BASE_T[tipo])
+        a = min(ALFA[tipo] * (1.45 if activo else 1.0), 0.9)
+        d.polygon(pts, fill=col + (int(255 * a),))
+    lin = []
+    for prof, _c, aristas, tipo, activo in cuerpos:
+        cerca = 1.0 - (prof - pmin) / rango            # 1 = cerca, 0 = lejos
+        alfa = 0.30 + 0.38 * cerca
+        if activo:
+            alfa = min(1.0, alfa + 0.15)
+        col = ARISTA[tipo] + (int(255 * alfa),)
+        for a_, b_ in aristas:
+            lin.append((prof, S(a_), S(b_), col))
+    lin.sort(key=lambda q: -q[0])
+    for _, a_, b_, col in lin:
+        d.line([a_, b_], fill=col, width=max(1, ss))
+    if ss > 1:
+        im = im.resize((W, H), Image.LANCZOS)
+    return im, prof3

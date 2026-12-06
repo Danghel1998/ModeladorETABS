@@ -188,5 +188,12 @@ chk(any(o[0] == "poly" and o[4] == "gray50" for o in ops2), "3D losas transparen
 ops3, _ = vista3d.escena(Modelo(), 0.3, 0.4, 1.0, 400, 300, 1, False)
 chk(isinstance(ops3, list), "3D sin elementos no falla")
 
+if vista3d.HAY_PIL:
+    im_t, pr_t = vista3d.imagen_transparente(mv, _m.radians(-35), _m.radians(28), 1.0, 400, 300, 2, True)
+    chk(im_t.size == (400, 300) and len(im_t.tobytes()) == 400 * 300 * 3, "3D transparente: imagen del tamaño pedido")
+    chk(len(im_t.getcolors(1 << 20)) > 20, "3D transparente: dibuja contenido")
+    im_v, _ = vista3d.imagen_transparente(Modelo(), 0, 0.5, 1.0, 200, 150, 1, False)
+    chk(im_v.size == (200, 150), "3D transparente sin elementos no falla")
+
 print("\n%d fallas" % len(errores))
 sys.exit(1 if errores else 0)

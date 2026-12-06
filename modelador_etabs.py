@@ -29,7 +29,7 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.4.9  (E.030 / E.060)")
+        self.title("Modelador ETABS en vivo  ·  v0.5.0  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
         self._poner_icono()
@@ -144,9 +144,15 @@ class App(tk.Tk):
         for txt, y, p in (("Iso", -35, 28), ("Frente", 0, 5), ("Lateral", -90, 5), ("Planta", 0, 89)):
             ttk.Button(b3, text=txt, width=7,
                        command=lambda y=y, p=p: self._vista(y, p)).pack(side="right", padx=1)
-        self.v_losa_transp = tk.BooleanVar(value=False)
-        ttk.Checkbutton(b3, text="Losas transparentes", variable=self.v_losa_transp,
-                        command=self.dibujar_3d).pack(side="left", padx=6)
+        self.v_estilo3d = tk.StringVar(value="Transparente" if vista3d.HAY_PIL else "Sólido")
+        self.v_losas3d = tk.BooleanVar(value=True)
+        if vista3d.HAY_PIL:
+            cb3 = ttk.Combobox(b3, textvariable=self.v_estilo3d, width=12, state="readonly",
+                               values=("Transparente", "Sólido"))
+            cb3.pack(side="left", padx=4)
+            cb3.bind("<<ComboboxSelected>>", lambda e: self.dibujar_3d())
+        ttk.Checkbutton(b3, text="Losas", variable=self.v_losas3d,
+                        command=self.dibujar_3d).pack(side="left", padx=4)
         self.cv3 = tk.Canvas(der, bg=COL_FONDO, highlightthickness=0, cursor="fleur")
         self.cv3.pack(fill="both", expand=True)
         self.cv3.bind("<Configure>", lambda e: self.dibujar_3d())
@@ -1210,21 +1216,43 @@ class App(tk.Tk):
         self.zoom3d = max(0.2, min(6, self.zoom3d * (1.12 if s > 0 else 1 / 1.12)))
         self.dibujar_3d()
 
+    def _burbujas_3d(self, c, pr):
+        m = self.mod
+        for i, x in enumerate(m.ejes_x):
+            q = pr(x, m.ejes_y[0] - 1.5, 0)
+            self._burbuja3(c, q[0], q[1], etiqueta_x(i))
+        for j, y in enumerate(m.ejes_y):
+            q = pr(m.ejes_x[0] - 1.5, y, 0)
+            self._burbuja3(c, q[0], q[1], etiqueta_y(j))
+
+    @staticmethod
+    def _burbuja3(c, x, y, txt):
+        c.create_oval(x - 9, y - 9, x + 9, y + 9, fill="#f1f5f9", outline="#94a3b8")
+        c.create_text(x, y, text=txt, fill="#111827", font=("Segoe UI", 8, "bold"))
+
     def dibujar_3d(self):
         if not hasattr(self, "cv3"):
             return
         c = self.cv3
         c.delete("all")
         W, H = max(c.winfo_width(), 50), max(c.winfo_height(), 50)
-        ops, pr = vista3d.escena(self.mod, self.yaw, self.pitch, self.zoom3d, W, H,
-                                 self._piso(), self.v_losa_transp.get())
-        for o in ops:
-            if o[0] == "poly":
-                kw = {"stipple": o[4]} if o[4] else {}
-                c.create_polygon(o[1], fill=o[2], outline=o[3], **kw)
-            else:
-                kw = {"dash": o[6]} if o[6] else {}
-                c.create_line(o[1], o[2], o[3], o[4], fill=o[5], **kw)
+        if vista3d.HAY_PIL and self.v_estilo3d.get() == "Transparente":
+            im, pr = vista3d.imagen_transparente(self.mod, self.yaw, self.pitch, self.zoom3d,
+                                                 W, H, self._piso(), self.v_losas3d.get())
+            self._foto3d = tk.PhotoImage(
+                data=b"P6 %d %d 255\n" % im.size + im.tobytes(), format="PPM")
+            c.create_image(0, 0, anchor="nw", image=self._foto3d)
+            self._burbujas_3d(c, pr)
+        else:
+            ops, pr = vista3d.escena(self.mod, self.yaw, self.pitch, self.zoom3d, W, H,
+                                     self._piso(), not self.v_losas3d.get())
+            for o in ops:
+                if o[0] == "poly":
+                    kw = {"stipple": o[4]} if o[4] else {}
+                    c.create_polygon(o[1], fill=o[2], outline=o[3], **kw)
+                else:
+                    kw = {"dash": o[6]} if o[6] else {}
+                    c.create_line(o[1], o[2], o[3], o[4], fill=o[5], **kw)
         # ejes de referencia
         o = pr(0, 0, 0)
         for (dx, dy, dz), col, t in (((1.5, 0, 0), "#ef4444", "X"), ((0, 1.5, 0), "#22c55e", "Y"),
