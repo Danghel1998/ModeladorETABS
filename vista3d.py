@@ -1,0 +1,187 @@
+"""Vista 3D con volúmenes (columnas y vigas con su b×h, losas con espesor).
+
+Módulo sin dependencias de Tk: `escena()` devuelve una lista de polígonos ya
+ordenados de atrás hacia adelante y sombreados; la interfaz solo los pinta.
+Así también se puede probar fuera de Windows.
+"""
+import math
+
+# color base por tipo de elemento
+BASE = {"C": (96, 140, 214), "V": (222, 160, 60), "L": (172, 182, 196)}
+FONDO_SUELO = (23, 28, 36)
+SOMBRA_SUELO = (11, 14, 19)
+# dirección HACIA la luz (mundo: X derecha, Y profundo, Z arriba)
+_L = (-0.45, -0.55, 0.70)
+_n = math.sqrt(sum(c * c for c in _L))
+LUZ = tuple(c / _n for c in _L)
+AMBIENTE, DIFUSA = 0.42, 0.78
+
+
+def _hex(rgb):
+    return "#%02x%02x%02x" % tuple(max(0, min(255, int(round(v)))) for v in rgb)
+
+
+def _mezcla(rgb, k, hacia=(255, 255, 255)):
+    return tuple(a + (b - a) * k for a, b in zip(rgb, hacia))
+
+
+def _caja(cx, cy, cz, u, v, w, lu, lv, lw):
+    """Caja orientada: centro, ejes unitarios u,v,w y dimensiones completas.
+    Devuelve 6 caras (normal, [4 vértices])."""
+    def p(su, sv, sw):
+        return (cx + u[0] * su * lu / 2 + v[0] * sv * lv / 2 + w[0] * sw * lw / 2,
+                cy + u[1] * su * lu / 2 + v[1] * sv * lv / 2 + w[1] * sw * lw / 2,
+                cz + u[2] * su * lu / 2 + v[2] * sv * lv / 2 + w[2] * sw * lw / 2)
+    caras = []
+    for eje, (a, b) in ((0, (1, 2)), (1, (0, 2)), (2, (0, 1))):
+        nor = (u, v, w)[eje]
+        for s in (1, -1):
+            pts = []
+            for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                s3 = [0, 0, 0]
+                s3[eje], s3[a], s3[b] = s, sa, sb
+                pts.append(p(*s3))
+            caras.append((tuple(s * c for c in nor), pts))
+    return caras
+
+
+def _trozos(longitud, maximo):
+    n = max(1, int(math.ceil(longitud / maximo - 1e-9)))
+    return n, longitud / n
+
+
+def escena(m, yaw, pitch, zoom, W, H, piso_activo=None, losas_transparentes=False):
+    """Devuelve (ops, proyectar). ops = [(tipo, datos...)] en orden de pintado:
+       ("poly", [x1,y1,...], relleno, contorno, stipple)
+       ("line", x1, y1, x2, y2, color, dash)"""
+    cx0, cy0, cz0 = m.ejes_x[-1] / 2, m.ejes_y[-1] / 2, m.elev(m.n_pisos) / 2
+    cy_, sy_ = math.cos(yaw), math.sin(yaw)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    diag = math.sqrt(m.ejes_x[-1] ** 2 + m.ejes_y[-1] ** 2 + m.elev(m.n_pisos) ** 2) or 1
+    esc = 0.85 * min(W, H) / diag * zoom
+    # gradiente de profundidad en mundo: crece alejándose del observador
+    g = (sy_ * cp, cy_ * cp, -sp)
+
+    def pr(x, y, z):
+        x, y, z = x - cx0, y - cy0, z - cz0
+        X1 = x * cy_ - y * sy_
+        Y1 = x * sy_ + y * cy_
+        return W / 2 + esc * X1, H / 2 - esc * (z * cp + Y1 * sp), Y1 * cp - z * sp
+
+    ops = []
+    # ---- suelo y sombras
+    alto_total = m.elev(m.n_pisos)
+    ex0, ex1 = m.ejes_x[0] - 2.0, m.ejes_x[-1] + 2.0 + max(0.0, -LUZ[0]) / LUZ[2] * alto_total
+    ey0, ey1 = m.ejes_y[0] - 2.0, m.ejes_y[-1] + 2.0 + max(0.0, -LUZ[1]) / LUZ[2] * alto_total
+    suelo = [pr(ex0, ey0, 0), pr(ex1, ey0, 0), pr(ex1, ey1, 0), pr(ex0, ey1, 0)]
+    if abs(sp) > 0.02:     # de canto el suelo no se ve
+        ops.append(("poly", [v for q in suelo for v in q[:2]], _hex(FONDO_SUELO), "#2a313c", ""))
+        k = 1.0 / LUZ[2]
+
+        def al_suelo(x, y, z):
+            return pr(x - LUZ[0] * z * k, y - LUZ[1] * z * k, 0)
+        sombras = {}
+        for (p, i, j) in m.losas:
+            X, Y, Z = m.coords_losa((p, i, j))
+            sombras[(p, i, j)] = [al_suelo(a, b, z) for a, b, z in zip(X, Y, Z)]
+        for pts in sombras.values():
+            ops.append(("poly", [v for q in pts for v in q[:2]], _hex(SOMBRA_SUELO),
+                        _hex(SOMBRA_SUELO), ""))
+        for x in m.ejes_x:
+            a, b = pr(x, m.ejes_y[0], 0), pr(x, m.ejes_y[-1], 0)
+            ops.append(("line", a[0], a[1], b[0], b[1], "#3b4452", (3, 3)))
+        for y in m.ejes_y:
+            a, b = pr(m.ejes_x[0], y, 0), pr(m.ejes_x[-1], y, 0)
+            ops.append(("line", a[0], a[1], b[0], b[1], "#3b4452", (3, 3)))
+
+    # ---- cuerpos
+    caras = []   # (profundidad, relleno, contorno, stipple, puntos)
+
+    def agregar(cajas, tipo, resaltado, sesgo=0.0, stipple="", techo="normal", sin_extremos=None, ocultas=()):
+        base = BASE[tipo]
+        if resaltado:
+            base = _mezcla(base, 0.22)
+        for nor, pts in cajas:
+            if sum(a * b for a, b in zip(nor, g)) >= -1e-9:     # cara de espaldas
+                continue
+            sb = sesgo
+            if any(sum(a * b for a, b in zip(nor, o)) > 0.9 for o in ocultas):
+                continue                                        # cara tapada por la losa
+            if sin_extremos is not None and abs(sum(a * b for a, b in zip(nor, sin_extremos))) > 0.9:
+                continue                                        # tapas de viga: quedan dentro de columnas
+            if nor[2] > 0.5:                                    # cara superior
+                if techo == "omitir":
+                    continue
+                if techo == "encima":
+                    sb = -1e3                                   # se pinta al final
+            luz = max(0.0, sum(a * b for a, b in zip(nor, LUZ)))
+            col = tuple(c * (AMBIENTE + DIFUSA * luz) for c in base)
+            pp = [pr(*q) for q in pts]
+            prof = sum(q[2] for q in pp) / 4 + sb
+            hexc = _hex(col)
+            caras.append((prof, hexc, hexc if not stipple else _hex(_mezcla(col, 0.4, (0, 0, 0))),
+                          stipple, [v for q in pp for v in q[:2]]))
+
+    ux, uy, uz = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+
+    def hay_losa(p, x, y):
+        for (pp, i, j) in m.losas:
+            if pp == p and m.ejes_x[i] - 1e-6 <= x <= m.ejes_x[i + 1] + 1e-6 \
+                    and m.ejes_y[j] - 1e-6 <= y <= m.ejes_y[j + 1] + 1e-6:
+                return True
+        return False
+    desde_arriba = pitch > 0.12
+    for k, sec in m.losas.items():
+        p, i, j = k
+        e = m.sec_losa.get(sec, {}).get("e", 0.20)
+        xa, xb = m.ejes_x[i], m.ejes_x[i + 1]
+        ya, yb = m.ejes_y[j], m.ejes_y[j + 1]
+        z = m.elev(p)
+        nx, dx = _trozos(xb - xa, 1e9 if losas_transparentes else 3.0)
+        ny, dy = _trozos(yb - ya, 1e9 if losas_transparentes else 3.0)
+        for a in range(nx):
+            for b in range(ny):
+                agregar(_caja(xa + dx * (a + .5), ya + dy * (b + .5), z - e / 2,
+                              ux, uy, uz, dx, dy, e),
+                        "L", p == piso_activo, stipple="gray50" if losas_transparentes else "")
+    for k, sec in m.vigas.items():
+        p, n1, n2 = k
+        d = m.sec_frame.get(sec, {"b": 0.25, "h": 0.5})
+        e = max((m.sec_losa.get(s2, {}).get("e", 0.20)
+                 for kk, s2 in m.losas.items() if kk[0] == p), default=0.0)
+        (x1, y1), (x2, y2) = m.xy(n1), m.xy(n2)
+        L = math.hypot(x2 - x1, y2 - y1)
+        if L < 1e-6:
+            continue
+        u = ((x2 - x1) / L, (y2 - y1) / L, 0)
+        v = (-u[1], u[0], 0)
+        z = m.elev(p)
+        alto = max(d["h"] - e, 0.05)          # la parte que cuelga bajo la losa
+        n, dl = _trozos(L, 2.0)
+        for a in range(n):
+            t = (a + .5) * dl
+            mx, my = x1 + u[0] * t, y1 + u[1] * t
+            ocultas = []
+            if desde_arriba:
+                for sg in (1, -1):
+                    off = d["b"] / 2 + 0.3
+                    if hay_losa(p, mx + sg * v[0] * off, my + sg * v[1] * off):
+                        ocultas.append((sg * v[0], sg * v[1], 0))
+            agregar(_caja(mx, my, z - e - alto / 2, u, v, uz, dl, d["b"], alto),
+                    "V", p == piso_activo, techo="omitir" if e > 0 else "normal",
+                    sin_extremos=u, ocultas=ocultas)
+    for k, sec in m.columnas.items():
+        p, i, j = k
+        d = m.sec_frame.get(sec, {"b": 0.4, "h": 0.4})
+        x, y = m.xy((i, j))
+        z0, z1 = m.elev(p - 1), m.elev(p)
+        n, dz = _trozos(z1 - z0, 1.5)
+        for a in range(n):
+            agregar(_caja(x, y, z0 + dz * (a + .5), ux, uy, uz, d["b"], d["h"], dz),
+                    "C", p == piso_activo,
+                    techo=("omitir" if (a < n - 1 or (p + 1, i, j) in m.columnas) else "encima"))
+
+    caras.sort(key=lambda q: -q[0])          # lo más lejano primero
+    for _, relleno, contorno, stip, pts in caras:
+        ops.append(("poly", pts, relleno, contorno, stip))
+    return ops, pr

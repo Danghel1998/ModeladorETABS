@@ -91,3 +91,7 @@ La ruta se guarda dentro del proyecto `.json`.
 Botones **↶ Deshacer** y **↷ Rehacer** en la barra de dibujo, menú **Edición**, o **Ctrl+Z** / **Ctrl+Y**.
 Cubren columnas, vigas y losas (también el relleno rápido y copiar piso). Con el modo en vivo,
 ETABS recibe solo las diferencias. El historial se reinicia al abrir, crear nuevo o cambiar la geometría.
+
+## Vista 3D con volúmenes
+
+El 3D dibuja columnas y vigas con su sección real (b × h), las losas con su espesor, sombreado según una luz fija y la sombra de los pisos sobre el terreno. El piso activo se ve un poco más claro. La casilla «Losas transparentes» deja ver las vigas a través de las losas (y marca cada paño).

@@ -12,6 +12,7 @@ from tkinter import ttk, messagebox, filedialog
 from tkinter.scrolledtext import ScrolledText
 
 import os
+import vista3d
 from nucleo import (Modelo, PuenteETABS, ErrorETABS, leer_lista, acumular,
                     etiqueta_x, etiqueta_y, parametros_e030, espectro_e030,
                     ZONAS, SUELO_T, CATEGORIAS, SISTEMAS, CARPETA_DEFECTO, Historial)
@@ -28,7 +29,7 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.4.7  (E.030 / E.060)")
+        self.title("Modelador ETABS en vivo  ·  v0.4.8  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
         self._poner_icono()
@@ -143,6 +144,9 @@ class App(tk.Tk):
         for txt, y, p in (("Iso", -35, 28), ("Frente", 0, 5), ("Lateral", -90, 5), ("Planta", 0, 89)):
             ttk.Button(b3, text=txt, width=7,
                        command=lambda y=y, p=p: self._vista(y, p)).pack(side="right", padx=1)
+        self.v_losa_transp = tk.BooleanVar(value=False)
+        ttk.Checkbutton(b3, text="Losas transparentes", variable=self.v_losa_transp,
+                        command=self.dibujar_3d).pack(side="left", padx=6)
         self.cv3 = tk.Canvas(der, bg=COL_FONDO, highlightthickness=0, cursor="fleur")
         self.cv3.pack(fill="both", expand=True)
         self.cv3.bind("<Configure>", lambda e: self.dibujar_3d())
@@ -1209,56 +1213,17 @@ class App(tk.Tk):
     def dibujar_3d(self):
         if not hasattr(self, "cv3"):
             return
-        c, m = self.cv3, self.mod
+        c = self.cv3
         c.delete("all")
         W, H = max(c.winfo_width(), 50), max(c.winfo_height(), 50)
-        cx0, cy0, cz0 = m.ejes_x[-1] / 2, m.ejes_y[-1] / 2, m.elev(m.n_pisos) / 2
-        cyaw, syaw = math.cos(self.yaw), math.sin(self.yaw)
-        cp, sp = math.cos(self.pitch), math.sin(self.pitch)
-        diag = math.sqrt(m.ejes_x[-1] ** 2 + m.ejes_y[-1] ** 2 + m.elev(m.n_pisos) ** 2) or 1
-        esc = 0.85 * min(W, H) / diag * self.zoom3d
-
-        def pr(x, y, z):
-            x, y, z = x - cx0, y - cy0, z - cz0
-            X1 = x * cyaw - y * syaw
-            Y1 = x * syaw + y * cyaw
-            sy = z * cp + Y1 * sp
-            prof = Y1 * cp - z * sp
-            return W / 2 + esc * X1, H / 2 - esc * sy, prof
-
-        prims = []
-        for k, sec in m.losas.items():
-            X, Y, Z = m.coords_losa(k)
-            pts = [pr(a, b, z) for a, b, z in zip(X, Y, Z)]
-            prims.append((sum(q[2] for q in pts) / 4, "L", pts, k[0]))
-        for k in m.vigas:
-            x1, y1, z1, x2, y2, z2 = m.coords_viga(k)
-            a, b = pr(x1, y1, z1), pr(x2, y2, z2)
-            prims.append(((a[2] + b[2]) / 2, "V", (a, b), k[0]))
-        for k in m.columnas:
-            x1, y1, z1, x2, y2, z2 = m.coords_columna(k)
-            a, b = pr(x1, y1, z1), pr(x2, y2, z2)
-            prims.append(((a[2] + b[2]) / 2, "C", (a, b), k[0]))
-        # base: grilla en z = 0
-        for x in m.ejes_x:
-            a, b = pr(x, m.ejes_y[0], 0), pr(x, m.ejes_y[-1], 0)
-            c.create_line(a[0], a[1], b[0], b[1], fill="#374151", dash=(3, 3))
-        for y in m.ejes_y:
-            a, b = pr(m.ejes_x[0], y, 0), pr(m.ejes_x[-1], y, 0)
-            c.create_line(a[0], a[1], b[0], b[1], fill="#374151", dash=(3, 3))
-        pact = self._piso()
-        for _, t, g, p in sorted(prims, key=lambda q: -q[0]):
-            resal = (p == pact)
-            if t == "L":
-                c.create_polygon([v for q in g for v in q[:2]], fill=COL_LOSA,
-                                 stipple="gray50" if resal else "gray25",
-                                 outline="#64748b")
-            elif t == "V":
-                c.create_line(g[0][0], g[0][1], g[1][0], g[1][1], fill=COL_VIGA,
-                              width=3 if resal else 2)
+        ops, pr = vista3d.escena(self.mod, self.yaw, self.pitch, self.zoom3d, W, H,
+                                 self._piso(), self.v_losa_transp.get())
+        for o in ops:
+            if o[0] == "poly":
+                kw = {"stipple": o[4]} if o[4] else {}
+                c.create_polygon(o[1], fill=o[2], outline=o[3], **kw)
             else:
-                c.create_line(g[0][0], g[0][1], g[1][0], g[1][1], fill=COL_COL,
-                              width=4 if resal else 3)
+                c.create_line(o[1], o[2], o[3], o[4], fill=o[5], dash=o[6])
         # ejes de referencia
         o = pr(0, 0, 0)
         for (dx, dy, dz), col, t in (((1.5, 0, 0), "#ef4444", "X"), ((0, 1.5, 0), "#22c55e", "Y"),

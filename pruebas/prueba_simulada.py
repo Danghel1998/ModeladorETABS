@@ -168,5 +168,25 @@ hh.deshacer(poner, _borrar)
 chk(enviados == [("del", "C", (4, 2, 2))], "deshacer una columna nueva la borra en ETABS")
 hh.reiniciar(); chk(not hh.puede_deshacer, "reiniciar limpia el historial")
 
+
+# ---- vista 3D con volúmenes
+import vista3d, math as _m
+mv = Modelo(); mv.alturas = [3.5, 3, 3]; mv.ejes_x = [0, 5, 10]; mv.ejes_y = [0, 4.5, 9]
+for p in (1, 2, 3):
+    for i in range(3):
+        for j in range(3): mv.columnas[(p, i, j)] = "C40x40"
+    for i in range(2):
+        for j in range(3): mv.vigas[mv.clave_viga(p, (i, j), (i + 1, j))] = "V25x50"
+    for i in range(2):
+        for j in range(2): mv.losas[(p, i, j)] = "LOSA20"
+ops, pr = vista3d.escena(mv, _m.radians(-35), _m.radians(28), 1.0, 600, 500, 2, False)
+polis = [o for o in ops if o[0] == "poly"]
+chk(len(polis) > 100 and all(len(o[1]) % 2 == 0 for o in polis), "3D genera polígonos sombreados (%d)" % len(polis))
+chk(len({o[2] for o in polis}) > 6, "3D usa varios tonos (sombreado por cara)")
+ops2, _ = vista3d.escena(mv, 0, _m.radians(89), 1.0, 600, 500, 1, True)
+chk(any(o[0] == "poly" and o[4] == "gray50" for o in ops2), "3D losas transparentes usa stipple")
+ops3, _ = vista3d.escena(Modelo(), 0.3, 0.4, 1.0, 400, 300, 1, False)
+chk(isinstance(ops3, list), "3D sin elementos no falla")
+
 print("\n%d fallas" % len(errores))
 sys.exit(1 if errores else 0)
