@@ -29,7 +29,7 @@ COL_TXT = "#e5e7eb"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Modelador ETABS en vivo  ·  v0.5.0  (E.030 / E.060)")
+        self.title("Modelador ETABS en vivo  ·  v0.5.1  (E.030 / E.060)")
         self.geometry("1450x880")
         self.minsize(1100, 700)
         self._poner_icono()
@@ -144,11 +144,11 @@ class App(tk.Tk):
         for txt, y, p in (("Iso", -35, 28), ("Frente", 0, 5), ("Lateral", -90, 5), ("Planta", 0, 89)):
             ttk.Button(b3, text=txt, width=7,
                        command=lambda y=y, p=p: self._vista(y, p)).pack(side="right", padx=1)
-        self.v_estilo3d = tk.StringVar(value="Transparente" if vista3d.HAY_PIL else "Sólido")
+        self.v_estilo3d = tk.StringVar(value="ETABS" if vista3d.HAY_PIL else "Sólido")
         self.v_losas3d = tk.BooleanVar(value=True)
         if vista3d.HAY_PIL:
             cb3 = ttk.Combobox(b3, textvariable=self.v_estilo3d, width=12, state="readonly",
-                               values=("Transparente", "Sólido"))
+                               values=("ETABS", "Transparente", "Sólido"))
             cb3.pack(side="left", padx=4)
             cb3.bind("<<ComboboxSelected>>", lambda e: self.dibujar_3d())
         ttk.Checkbutton(b3, text="Losas", variable=self.v_losas3d,
@@ -1216,17 +1216,21 @@ class App(tk.Tk):
         self.zoom3d = max(0.2, min(6, self.zoom3d * (1.12 if s > 0 else 1 / 1.12)))
         self.dibujar_3d()
 
-    def _burbujas_3d(self, c, pr):
+    def _burbujas_3d(self, c, pr, claro=False):
         m = self.mod
         for i, x in enumerate(m.ejes_x):
             q = pr(x, m.ejes_y[0] - 1.5, 0)
-            self._burbuja3(c, q[0], q[1], etiqueta_x(i))
+            self._burbuja3(c, q[0], q[1], etiqueta_x(i), claro)
         for j, y in enumerate(m.ejes_y):
             q = pr(m.ejes_x[0] - 1.5, y, 0)
-            self._burbuja3(c, q[0], q[1], etiqueta_y(j))
+            self._burbuja3(c, q[0], q[1], etiqueta_y(j), claro)
 
     @staticmethod
-    def _burbuja3(c, x, y, txt):
+    def _burbuja3(c, x, y, txt, claro=False):
+        if claro:      # estilo ETABS: elipse achatada sobre el terreno
+            c.create_oval(x - 14, y - 8, x + 14, y + 8, fill="white", outline="#6b7280")
+            c.create_text(x, y, text=txt, fill="#374151", font=("Segoe UI", 8))
+            return
         c.create_oval(x - 9, y - 9, x + 9, y + 9, fill="#f1f5f9", outline="#94a3b8")
         c.create_text(x, y, text=txt, fill="#111827", font=("Segoe UI", 8, "bold"))
 
@@ -1236,13 +1240,15 @@ class App(tk.Tk):
         c = self.cv3
         c.delete("all")
         W, H = max(c.winfo_width(), 50), max(c.winfo_height(), 50)
-        if vista3d.HAY_PIL and self.v_estilo3d.get() == "Transparente":
-            im, pr = vista3d.imagen_transparente(self.mod, self.yaw, self.pitch, self.zoom3d,
-                                                 W, H, self._piso(), self.v_losas3d.get())
+        est = self.v_estilo3d.get()
+        if vista3d.HAY_PIL and est in ("Transparente", "ETABS"):
+            fn = vista3d.imagen_etabs if est == "ETABS" else vista3d.imagen_transparente
+            im, pr = fn(self.mod, self.yaw, self.pitch, self.zoom3d,
+                        W, H, self._piso(), self.v_losas3d.get())
             self._foto3d = tk.PhotoImage(
                 data=b"P6 %d %d 255\n" % im.size + im.tobytes(), format="PPM")
             c.create_image(0, 0, anchor="nw", image=self._foto3d)
-            self._burbujas_3d(c, pr)
+            self._burbujas_3d(c, pr, est == "ETABS")
         else:
             ops, pr = vista3d.escena(self.mod, self.yaw, self.pitch, self.zoom3d, W, H,
                                      self._piso(), not self.v_losas3d.get())

@@ -192,6 +192,11 @@ if vista3d.HAY_PIL:
     im_t, pr_t = vista3d.imagen_transparente(mv, _m.radians(-35), _m.radians(28), 1.0, 400, 300, 2, True)
     chk(im_t.size == (400, 300) and len(im_t.tobytes()) == 400 * 300 * 3, "3D transparente: imagen del tamaño pedido")
     chk(len(im_t.getcolors(1 << 20)) > 20, "3D transparente: dibuja contenido")
+    im_e, pr_e = vista3d.imagen_etabs(mv, _m.radians(-35), _m.radians(25), 1.0, 400, 300, 2, True)
+    chk(im_e.size == (400, 300) and im_e.getpixel((2, 2)) == (255, 255, 255), "3D estilo ETABS: fondo blanco y tamaño")
+    chk(len(im_e.getcolors(1 << 20)) > 20, "3D estilo ETABS: dibuja contenido")
+    im_e0, _ = vista3d.imagen_etabs(Modelo(), 0.3, 0.1, 1.0, 200, 150, 1, False)
+    chk(im_e0.size == (200, 150), "3D estilo ETABS sin elementos ni pitch alto no falla")
     im_v, _ = vista3d.imagen_transparente(Modelo(), 0, 0.5, 1.0, 200, 150, 1, False)
     chk(im_v.size == (200, 150), "3D transparente sin elementos no falla")
 

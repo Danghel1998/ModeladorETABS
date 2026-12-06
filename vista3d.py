@@ -328,3 +328,142 @@ def imagen_transparente(m, yaw, pitch, zoom, W, H, piso_activo=None, ver_losas=T
     if ss > 1:
         im = im.resize((W, H), Image.LANCZOS)
     return im, prof3
+
+
+# ======================================================================
+# Estilo ETABS: fondo blanco, terreno con grilla celeste, perspectiva,
+# elementos azul-grisáceos, losas grises, apoyos y ejes en la base.
+# ======================================================================
+def imagen_etabs(m, yaw, pitch, zoom, W, H, piso_activo=None, ver_losas=True, ss=2):
+    """Devuelve (imagen RGB, función de proyección (x,y,z)->(sx,sy,prof))."""
+    cx0, cy0, cz0 = m.ejes_x[-1] / 2, m.ejes_y[-1] / 2, m.elev(m.n_pisos) / 2
+    cy_, sy_ = math.cos(yaw), math.sin(yaw)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    diag = math.sqrt(m.ejes_x[-1] ** 2 + m.ejes_y[-1] ** 2 + m.elev(m.n_pisos) ** 2) or 1
+    esc = 0.80 * min(W, H) / diag * zoom
+    dcam = diag * 2.4
+
+    def cam(x, y, z):
+        x, y, z = x - cx0, y - cy0, z - cz0
+        X1 = x * cy_ - y * sy_
+        Y1 = x * sy_ + y * cy_
+        return X1, z * cp + Y1 * sp, Y1 * cp - z * sp      # derecha, arriba, profundidad
+
+    def pr(x, y, z):
+        X1, U, D = cam(x, y, z)
+        f = dcam / max(dcam + D, 1e-3)
+        return W / 2 + esc * X1 * f, H / 2 - esc * U * f, D
+
+    im = Image.new("RGB", (W * ss, H * ss), (255, 255, 255))
+    d = ImageDraw.Draw(im, "RGBA")
+
+    def S(q):
+        return (q[0] * ss, q[1] * ss)
+
+    def linea3(a, b, col, ancho=1):
+        """Segmento 3D recortado contra el plano de la cámara."""
+        A, B = cam(*a), cam(*b)
+        lim = 0.15 * dcam - dcam                         # D mínimo visible
+        if A[2] < lim and B[2] < lim:
+            return
+        if A[2] < lim or B[2] < lim:
+            t = (lim - A[2]) / (B[2] - A[2])
+            P = tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
+            a, b = (P, b) if A[2] < lim else (a, P)
+        d.line([S(pr(*a)), S(pr(*b))], fill=col, width=max(1, int(ancho * ss)))
+
+    # ---- terreno: grilla celeste
+    paso = 1.0 if diag < 40 else (2.0 if diag < 90 else 5.0)
+    R = diag * 1.6
+    gx0, gx1 = cx0 - R, cx0 + R
+    gy0, gy1 = cy0 - R, cy0 + R
+    n = int(2 * R / paso)
+    for k in range(n + 1):
+        t = gx0 + k * paso
+        linea3((t, gy0, 0), (t, gy1, 0), (140, 195, 240, 150))
+        t = gy0 + k * paso
+        linea3((gx0, t, 0), (gx1, t, 0), (140, 195, 240, 150))
+
+    # ---- apoyos empotrados bajo las columnas de planta baja
+    for (p, i, j) in m.columnas:
+        if p != 1:
+            continue
+        x, y = m.xy((i, j))
+        s_ = 0.30
+        esq = [(x - s_, y - s_, -0.55), (x + s_, y - s_, -0.55), (x + s_, y + s_, -0.55), (x - s_, y + s_, -0.55)]
+        for q in esq:
+            linea3((x, y, 0), q, (90, 90, 100, 230))
+        for k in range(4):
+            linea3(esq[k], esq[(k + 1) % 4], (90, 90, 100, 230))
+
+    # ---- cuerpos
+    cuerpos = []
+
+    def cuerpo(cx, cy, cz, u, v, w, lu, lv, lw, tipo, activo):
+        caras_ = []
+        for nor, pts, _vec in _caja(cx, cy, cz, u, v, w, lu, lv, lw):
+            pp = [pr(*q) for q in pts]
+            luz = max(0.0, sum(a * b for a, b in zip(nor, LUZ)))
+            caras_.append((sum(q[2] for q in pp) / 4, [S(q) for q in pp], 0.82 + 0.30 * luz))
+        pos = {}
+        for sa in (-1, 1):
+            for sb in (-1, 1):
+                for sc in (-1, 1):
+                    pos[(sa, sb, sc)] = S(pr(
+                        cx + u[0] * sa * lu / 2 + v[0] * sb * lv / 2 + w[0] * sc * lw / 2,
+                        cy + u[1] * sa * lu / 2 + v[1] * sb * lv / 2 + w[1] * sc * lw / 2,
+                        cz + u[2] * sa * lu / 2 + v[2] * sb * lv / 2 + w[2] * sc * lw / 2))
+        ar = []
+        for k in pos:
+            for eje in range(3):
+                if k[eje] == -1:
+                    k2 = list(k)
+                    k2[eje] = 1
+                    ar.append((pos[k], pos[tuple(k2)]))
+        cuerpos.append((cam(cx, cy, cz)[2], caras_, ar, tipo, activo))
+
+    ux, uy, uz = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+    if ver_losas:
+        for (p, i, j), sec in m.losas.items():
+            e = m.sec_losa.get(sec, {}).get("e", 0.20)
+            xa, xb = m.ejes_x[i], m.ejes_x[i + 1]
+            ya, yb = m.ejes_y[j], m.ejes_y[j + 1]
+            cuerpo((xa + xb) / 2, (ya + yb) / 2, m.elev(p) - e / 2, ux, uy, uz,
+                   xb - xa, yb - ya, e, "L", p == piso_activo)
+    for (p, n1, n2), sec in m.vigas.items():
+        dd = m.sec_frame.get(sec, {"b": 0.25, "h": 0.5})
+        (x1, y1), (x2, y2) = m.xy(n1), m.xy(n2)
+        L = math.hypot(x2 - x1, y2 - y1)
+        if L < 1e-6:
+            continue
+        u = ((x2 - x1) / L, (y2 - y1) / L, 0)
+        v = (-u[1], u[0], 0)
+        cuerpo((x1 + x2) / 2, (y1 + y2) / 2, m.elev(p) - dd["h"] / 2, u, v, uz, L, dd["b"],
+               dd["h"], "V", p == piso_activo)
+    for (p, i, j), sec in m.columnas.items():
+        dd = m.sec_frame.get(sec, {"b": 0.4, "h": 0.4})
+        x, y = m.xy((i, j))
+        z0, z1 = m.elev(p - 1), m.elev(p)
+        cuerpo(x, y, (z0 + z1) / 2, ux, uy, uz, dd["b"], dd["h"], z1 - z0, "C", p == piso_activo)
+
+    COLOR = {"C": (96, 104, 186), "V": (96, 104, 186), "L": (150, 150, 150)}
+    ALF = {"C": 0.74, "V": 0.74, "L": 0.55}
+    TRAZO = {"C": (38, 46, 140), "V": (38, 46, 140), "L": (110, 110, 110)}
+    todas = []
+    for _prof, caras_, _ar, tipo, activo in cuerpos:
+        for cp_, pts, sombra in caras_:
+            todas.append((cp_, pts, sombra, tipo, activo))
+    todas.sort(key=lambda q: -q[0])
+    for _, pts, sombra, tipo, activo in todas:
+        col = tuple(min(255, int(c * sombra)) for c in COLOR[tipo])
+        d.polygon(pts, fill=col + (int(255 * ALF[tipo]),))
+    lin = []
+    for prof, _c, aristas, tipo, _a in cuerpos:
+        for a_, b_ in aristas:
+            lin.append((prof, a_, b_, TRAZO[tipo] + (200,)))
+    lin.sort(key=lambda q: -q[0])
+    for _, a_, b_, col in lin:
+        d.line([a_, b_], fill=col, width=max(1, ss // 2 + 1))
+    if ss > 1:
+        im = im.resize((W, H), Image.LANCZOS)
+    return im, pr
